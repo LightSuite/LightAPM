@@ -47,7 +47,7 @@ description: 'Prepare and publish a LightAPM release - bump version, build, test
 ## Pitfalls
 
 - Tag must be exactly `v<version>` matching `LIGHTAPM_VERSION_ANSI`; the workflow aborts on mismatch.
-- `release-local.ps1` stops any running `LightAPM.exe` before rebuilding; do not run elevated installers/UAC or touch Desktop backup folders during automation.
+- `release-local.ps1` stops any running `LightAPM.exe` before rebuilding; run release automation from the elevated QA shell (elevated by default) so installers/UAC never prompt mid-run from medium integrity, and do not touch Desktop backup folders during automation.
 - The setup is an all-users installer (`%ProgramFiles%\LightAPM`, UAC, auto-continue, unelevated launch from `Finish`); `test_installer.ps1` is the only installer test needed locally and does not touch the system.
 - Do not commit `build/`, `dist/`, `*.exe`, `*.res` or backups (see `.gitignore`).
 - Keep all release notes, assets and docs in English; never expose local user paths or machine-specific configuration.
