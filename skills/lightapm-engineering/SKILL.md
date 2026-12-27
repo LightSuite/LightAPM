@@ -119,6 +119,7 @@ Diagnostic levels for this repo: N0 sample/stamp · N1 engine/component · N2 ov
 
 ## QA profile (repo cases only — method canonical in `windows_tools\AGENTS.md` § Agent-driven Windows UI QA, workspace root)
 
+- Lean QA default per edit: one build/test pass and, for a UI change, inspect only the changed surface (at most 1-2 captures); rely on existing regression assertions; full matrices, pixel sweeps and coverage audits are pre-release only. Never weaken or delete a test to pass.
 - Target: class `LightAPM.MainWindow`, title `LightAPM v<version>` (from `src\app_version.h`). Overlay is a separate layered window — a main-window capture never proves overlay pixels; assert overlay presence/state + persisted settings, captures are evidence only.
 - Elevated instance may run via task `LightAPM FPS`; QA harness is elevated so same-integrity direct (UIPI drops input/`PrintWindow` from medium). Phase-2 stop/restart only via `schtasks /End`+`/Run` (see `AGENTS.md` delivery). Unapproved UAC/manual steps = `BLOCKED`, never `PASS`.
 - Deterministic asserts (independent state): `TEST_OK`+`BUILD_OK`; `TEST_INSTALLER_OK`; task `Ready`/`Running`; process presence; HWND class/title/visibility; running-image SHA-256 vs `build\LightAPM.exe`; `%APPDATA%\LightAPM\config.ini`/`history.csv` (no app log exists — do not invent one).
