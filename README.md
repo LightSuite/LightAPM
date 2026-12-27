@@ -48,6 +48,9 @@ Run `LightAPM.exe` (close hides to tray; `--minimized` starts there). Enable the
   <img src="docs/screenshots/main-window.png" alt="LightAPM main window" width="340">
   <img src="docs/screenshots/quick-panel.png" alt="LightAPM tray quick panel" width="300">
 </p>
+<p align="center">
+  <img src="docs/screenshots/collage.png" alt="LightAPM main window and tray quick panel" width="900">
+</p>
 
 ## Compatibility
 
