@@ -5,50 +5,45 @@ description: 'Prepare and publish a LightAPM release - bump version, build, test
 
 # LightAPM Release
 
-## Steps
+Run only on an explicit release request. Never soften a step below.
 
-1. **Bump version** in `src\app_version.h` only:
-   - `LIGHTAPM_VERSION_MAJOR/MINOR/PATCH`
-   - `LIGHTAPM_VERSION_ANSI` (e.g. `"1.0.0"`)
-   - `LIGHTAPM_VERSION_WIDE` (e.g. `L"1.0.0"`)
-   The window title, `resources\LightAPM.rc` and `src\setup\setup.rc` VERSIONINFO consume this header. Also bump the manifest version in `src\setup\setup.manifest` to `<version>.0`.
-2. **Build, test and package locally**:
+## Checklist
+
+1. **Bump version** — `src\app_version.h` only (`LIGHTAPM_VERSION_MAJOR/MINOR/PATCH`, `LIGHTAPM_VERSION_ANSI`, `LIGHTAPM_VERSION_WIDE`); also `src\setup\setup.manifest` → `<version>.0`. Title, both `.rc` VERSIONINFO files consume the header.
+2. **Build, test, package locally**:
    ```powershell
    .\scripts\build.bat
    .\scripts\test_installer.ps1
-   .\scripts\release-local.ps1
+   .\scripts\release-local.ps1   # -BackupDir <dir> only to also sync a backup copy
    ```
-   `build.bat` compiles `LightAPM.exe`, `LightAPM-tests.exe` and `LightAPM-Setup.exe` and runs the tests. `test_installer.ps1` prints `TEST_INSTALLER_OK` using sandboxed unattended installs (`--no-system`, no UAC or system registration). `release-local.ps1` rebuilds/tests and creates `dist\LightAPM-v<version>-win64.zip`, `dist\LightAPM-v<version>-Setup-win64.exe` and their `.sha256` files; pass `-BackupDir <dir>` only to also sync a backup copy. The zip contains `LightAPM.exe`, `README.md`, `LICENSE`, `scripts\`, `resources\`, `docs\screenshots\` and `src\`.
-3. **Verify**:
-   - `scripts\build.bat` ended with `TEST_OK` and `BUILD_OK`; `test_installer.ps1` ended with `TEST_INSTALLER_OK`.
-   - Zip, setup exe and both `.sha256` files exist and match (`Get-FileHash`).
-   - `git status` only contains intended release changes; no build artifacts, personal paths or test data.
-4. **Commit, tag and publish** (only when explicitly requested):
+   - `build.bat` (no `skip-tests`) must end `TEST_OK` + `BUILD_OK`; it builds `LightAPM.exe`, `LightAPM-tests.exe`, `LightAPM-Setup.exe`.
+   - `test_installer.ps1` must end `TEST_INSTALLER_OK` (sandboxed `--no-system`, no UAC/system registration).
+   - `release-local.ps1` rebuilds/tests and writes `dist\LightAPM-v<version>-win64.zip`, `dist\LightAPM-v<version>-Setup-win64.exe` and both `.sha256`. Zip = `LightAPM.exe`, `README.md`, `LICENSE`, `scripts\`, `resources\`, `docs\screenshots\`, `src\`.
+3. **Verify**: both `.sha256` match (`Get-FileHash`); zip+setup+hashes exist; `git status` lists only intended release changes (no build artifacts, personal paths, test data).
+4. **Commit, tag, publish** (only when explicitly requested):
    ```powershell
-   git status --porcelain   # must list ONLY the intended release paths; stop and sort out anything else first
-   git add src\app_version.h src\setup\setup.manifest   # plus any other intended release files, listed explicitly — never `git add -A`
-   git commit -m "chore(release): v<version>"   # Conventional Commits, English, imperative, lowercase
+   git status --porcelain   # ONLY intended release paths; stop and sort anything else first
+   git add src\app_version.h src\setup\setup.manifest   # + other intended files, listed explicitly — never git add -A
+   git commit -m "chore(release): v<version>"   # Conventional, English, imperative, lowercase
    git tag v<version>
-   git push origin main   # explicit release request authorizes the direct-to-main push (exception to the branch-first git rule)
-   git push origin v<version>
+   git push origin main        # explicit release request authorizes direct-to-main (sole exception to branch-first)
+   git push origin v<version>  # triggers .github\workflows\release.yml
    ```
-   Pushing the `v<version>` tag runs `.github\workflows\release.yml`: it rebuilds with MSYS2 UCRT64, runs the tests, checks the tag matches `src\app_version.h`, packages `LightAPM-v<version>-win64.zip` + `.sha256`, attests provenance and creates the GitHub release with generated notes. Confirm the workflow succeeds:
+   Workflow rebuilds (MSYS2 UCRT64), tests, checks tag == `src\app_version.h`, packages zip+`.sha256`, attests provenance, creates the GitHub release. Confirm:
    ```powershell
    gh run list --workflow Release --limit 3
    gh release view v<version> --json name,assets,url   # 4 assets: zip, setup exe, both .sha256
    ```
-   If the workflow is unavailable and the release must be published manually:
+   Manual fallback only if the workflow is unavailable:
    ```powershell
-   gh release create v<version> "<out>\LightAPM-v<version>-win64.zip" "<out>\LightAPM-v<version>-win64.zip.sha256" ^
-       --title "LightAPM v<version>" --generate-notes
+   gh release create v<version> "<out>\LightAPM-v<version>-win64.zip" "<out>\LightAPM-v<version>-win64.zip.sha256" --title "LightAPM v<version>" --generate-notes
    ```
-5. Confirm `git status` is clean and release assets exist.
+5. Confirm `git status` clean and all release assets exist.
 
-## Pitfalls
+## Pitfalls (do not weaken)
 
 - Tag must be exactly `v<version>` matching `LIGHTAPM_VERSION_ANSI`; the workflow aborts on mismatch.
-- `release-local.ps1` stops any running `LightAPM.exe` before rebuilding; run release automation from the elevated QA shell (elevated by default) so installers/UAC never prompt mid-run from medium integrity, and do not touch Desktop backup folders during automation.
-- The setup is an all-users installer (`%ProgramFiles%\LightAPM`, UAC, auto-continue, unelevated launch from `Finish`); `test_installer.ps1` is the only installer test needed locally and does not touch the system.
-- Do not commit `build/`, `dist/`, `*.exe`, `*.res` or backups (see `.gitignore`).
-- Keep all release notes, assets and docs in English; never expose local user paths or machine-specific configuration.
-- Update README screenshots/GIF only with clean app captures (no desktop/user data in frame).
+- `release-local.ps1` force-stops any running `LightAPM.exe` before rebuilding (verified in script) — run release automation only when authorized, from the elevated QA shell so UAC never prompts mid-run from medium integrity; never touch Desktop backup folders during automation.
+- Setup is all-users (`%ProgramFiles%\LightAPM`, UAC auto-continue, unelevated launch from `Finish`); `test_installer.ps1` is the only local installer test and does not touch the system.
+- Never commit `build/`, `dist/`, `*.exe`, `*.res` or backups (see `.gitignore`).
+- Release notes/assets/docs in English only; never expose local user paths or machine-specific config. Update README screenshots/GIF only with clean captures (no desktop/user data in frame).
