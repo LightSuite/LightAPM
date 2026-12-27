@@ -17,7 +17,7 @@ class App;
 // 32-bit DIB and presented with UpdateLayeredWindow. Never activates.
 class Overlay {
 public:
-    static constexpr const wchar_t* kClassName = L"LightAPM.Overlay";
+    static const wchar_t* class_name();
 
     void create(App* app, HINSTANCE instance);
     void destroy();

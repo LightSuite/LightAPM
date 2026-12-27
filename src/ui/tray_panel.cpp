@@ -6,10 +6,14 @@
 #include "app_version.h"
 #include "format.h"
 #include "gfx.h"
+#include "util.h"
 
 namespace {
 
-constexpr wchar_t kTrayPanelClass[] = L"LightAPM.TrayPanel";
+const wchar_t* tray_panel_class_name()
+{
+    return apm_tray_panel_class();
+}
 constexpr UINT_PTR kTimerPoll = 1;
 constexpr UINT_PTR kTimerWatch = 2;
 
@@ -308,7 +312,7 @@ void paint_panel(PanelState& st, HDC target, int w, int h)
         c.round_fill(tile.left, tile.top, tile.right, tile.bottom, S(8), theme.accent);
     }
 
-    c.text(fonts.body_strong, L"LightAPM", shifted(st, st.rc_header_title),
+    c.text(fonts.body_strong, apm_tray_panel_window_title(), shifted(st, st.rc_header_title),
            DT_LEFT | DT_END_ELLIPSIS | DT_NOPREFIX, theme.text);
     c.text(fonts.small, L"v" LIGHTAPM_VERSION_WIDE, shifted(st, st.rc_header_version),
            DT_LEFT | DT_NOPREFIX, theme.text2);
@@ -607,7 +611,10 @@ LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         const int pressed = st->pressed;
         st->pressed = kHitNone;
         if (st->confirm_reset) {
-            const bool yes = hit == kHitConfirmYes;
+            // Confirm only on a full press+release on Yes (same rule as the
+            // main window and the non-confirm path above): pressing No (or
+            // anywhere else) and releasing over Yes must not reset.
+            const bool yes = hit == kHitConfirmYes && pressed == kHitConfirmYes;
             st->confirm_reset = false;
             if (yes && st->cb.reset_session)
                 st->cb.reset_session();
@@ -706,7 +713,7 @@ bool register_panel_class()
     wc.lpfnWndProc = panel_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.lpszClassName = kTrayPanelClass;
+    wc.lpszClassName = tray_panel_class_name();
     if (!RegisterClassExW(&wc))
         return false;
     registered = true;
@@ -756,7 +763,8 @@ TrayPanelRow show_tray_panel(const Theme& theme, HICON icon, int dpi,
         st.scroll_y = 0;
     }
 
-    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, kTrayPanelClass, L"LightAPM",
+    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, tray_panel_class_name(),
+                                apm_tray_panel_window_title(),
                                 WS_POPUP | WS_CLIPCHILDREN, 0, 0, st.width, st.height, nullptr,
                                 nullptr, GetModuleHandleW(nullptr), &st);
     if (!hwnd)

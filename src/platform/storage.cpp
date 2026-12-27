@@ -11,6 +11,8 @@
 #include <windows.h>
 #include <shlobj.h>
 
+#include "util.h"
+
 namespace {
 
 constexpr size_t kMaxTextFileBytes = 1024 * 1024;
@@ -117,7 +119,7 @@ bool storage_init(StoragePaths& paths)
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_APPDATA | CSIDL_FLAG_CREATE, nullptr, 0, appdata)))
         return false;
 
-    paths.data_dir = std::wstring(appdata) + L"\\LightAPM";
+    paths.data_dir = std::wstring(appdata) + L"\\" + apm_data_folder_name();
     const int created = SHCreateDirectoryExW(nullptr, paths.data_dir.c_str(), nullptr);
     if (created != ERROR_SUCCESS && created != ERROR_ALREADY_EXISTS && created != ERROR_FILE_EXISTS)
         return false;
@@ -159,6 +161,8 @@ bool storage_save_history(const StoragePaths& paths, const std::vector<SessionRe
 
 bool startup_is_enabled()
 {
+    if (apm_dev_mode())
+        return false;
     const std::wstring expected = startup_command();
     if (expected.empty())
         return false;
@@ -181,6 +185,8 @@ bool startup_is_enabled()
 
 bool startup_set(bool enabled)
 {
+    if (apm_dev_mode())
+        return false;
     HKEY key = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE,
                         nullptr, &key, nullptr) != ERROR_SUCCESS)

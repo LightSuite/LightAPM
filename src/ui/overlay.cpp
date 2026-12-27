@@ -10,6 +10,7 @@
 #include "app.h"
 #include "format.h"
 #include "text.h"
+#include "util.h"
 
 #include <objidl.h>
 #include <gdiplus.h>
@@ -106,6 +107,11 @@ void fill_rounded_rect(uint32_t* bits, int width, int height, float l, float t, 
 
 } // namespace
 
+const wchar_t* Overlay::class_name()
+{
+    return apm_overlay_window_class();
+}
+
 void Overlay::create(App* app, HINSTANCE instance)
 {
     app_ = app;
@@ -117,7 +123,7 @@ void Overlay::create(App* app, HINSTANCE instance)
     wc.lpfnWndProc = window_proc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_SIZENS);
-    wc.lpszClassName = kClassName;
+    wc.lpszClassName = class_name();
     RegisterClassExW(&wc);
 
     const AppSettings& settings = app_->settings();
@@ -128,7 +134,7 @@ void Overlay::create(App* app, HINSTANCE instance)
         y = settings.overlay_y;
 
     hwnd_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
-                            kClassName, L"LightAPM Overlay", WS_POPUP,
+                            class_name(), apm_overlay_window_title(), WS_POPUP,
                             static_cast<int>(work.left), y, 1, 1, nullptr, nullptr, instance,
                             this);
     if (!hwnd_)
@@ -254,7 +260,10 @@ void Overlay::apply_state()
         ex_style |= WS_EX_TRANSPARENT;
     SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex_style);
 
-    if (settings.overlay_visible && overlay_layout_has_enabled(settings.overlay_layout)) {
+    // DEV wall: never show the overlay window in the sandbox, regardless of
+    // where overlay_visible was set (button, tray panel, hotkey, settings).
+    if (!apm_dev_mode() && settings.overlay_visible &&
+        overlay_layout_has_enabled(settings.overlay_layout)) {
         SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         reset_cache();

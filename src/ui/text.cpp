@@ -63,12 +63,14 @@ struct LayoutKey {
     int horizontal = 0;
     int vertical = 0;
     int height = 0;
+    bool ellipsis = false;
     std::wstring text;
     bool operator==(const LayoutKey& o) const
     {
         return weight == o.weight && pixel_size == o.pixel_size &&
                horizontal == o.horizontal && vertical == o.vertical &&
-               height == o.height && face == o.face && text == o.text;
+               height == o.height && ellipsis == o.ellipsis && face == o.face &&
+               text == o.text;
     }
 };
 struct LayoutKeyHash {
@@ -82,6 +84,7 @@ struct LayoutKeyHash {
         mix(std::hash<int>()(k.horizontal));
         mix(std::hash<int>()(k.vertical));
         mix(std::hash<int>()(k.height));
+        mix(std::hash<bool>()(k.ellipsis));
         return h;
     }
 };
@@ -411,6 +414,40 @@ void text_draw(IDWriteBitmapRenderTarget* target, HDC canvas_dc, int canvas_widt
     if (!text_format)
         return;
 
+    /* Ellipsis trimming (matches the other Canvas::text implementations): only
+       overflowing strings pay for the extra measurements. */
+    std::wstring trimmed;
+    const std::wstring* text = &value;
+    if ((format & DT_END_ELLIPSIS) && text_measure(font, value).cx > layout_width) {
+        static const std::wstring kEllipsis = L"\u2026";
+        size_t lo = 0;
+        size_t hi = value.size();
+        while (lo < hi) {
+            const size_t mid = (lo + hi + 1) / 2;
+            size_t cut = mid;
+            if (cut > 0 && value[cut - 1] >= 0xD800 && value[cut - 1] <= 0xDBFF)
+                --cut;
+            const std::wstring candidate = value.substr(0, cut) + kEllipsis;
+            if (text_measure(font, candidate).cx <= layout_width)
+                lo = mid;
+            else
+                hi = mid - 1;
+        }
+        size_t cut = lo;
+        if (cut > 0 && value[cut - 1] >= 0xD800 && value[cut - 1] <= 0xDBFF)
+            --cut;
+        while (cut > 0 && value[cut - 1] == L' ')
+            --cut;
+        trimmed = value.substr(0, cut) + kEllipsis;
+        if (text_measure(font, trimmed).cx > layout_width) {
+            trimmed = text_measure(font, kEllipsis).cx <= layout_width ? kEllipsis
+                                                                      : std::wstring();
+        }
+        text = &trimmed;
+    }
+    if (text->empty() && (format & DT_END_ELLIPSIS))
+        return;
+
     LayoutKey key;
     key.face = font.face;
     key.pixel_size = font.pixel_size;
@@ -418,13 +455,14 @@ void text_draw(IDWriteBitmapRenderTarget* target, HDC canvas_dc, int canvas_widt
     key.horizontal = static_cast<int>(horizontal);
     key.vertical = static_cast<int>(vertical);
     key.height = layout_height;
-    key.text = value;
+    key.ellipsis = (format & DT_END_ELLIPSIS) != 0;
+    key.text = *text;
 
     auto cached = g_layout_cache.find(key);
     if (cached == g_layout_cache.end()) {
         IDWriteTextLayout* layout = nullptr;
         const HRESULT hr = g_factory->CreateTextLayout(
-            value.c_str(), static_cast<UINT32>(value.size()), text_format,
+            text->c_str(), static_cast<UINT32>(text->size()), text_format,
             static_cast<FLOAT>(layout_width), static_cast<FLOAT>(layout_height), &layout);
         if (FAILED(hr) || !layout)
             return;

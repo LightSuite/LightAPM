@@ -4,12 +4,14 @@
 #include <vector>
 
 #include "apm_engine.h"
+#include "app_version.h"
 #include "format.h"
 #include "fps_ring.h"
 #include "input_filter.h"
 #include "sensors.h"
 #include "session.h"
 #include "settings.h"
+#include "util.h"
 
 static int g_checks = 0;
 static int g_failures = 0;
@@ -851,6 +853,59 @@ static void test_fps_stamp_ring()
     CHECK(ring.fps(2100 * 10, freq) == 100.0);
 }
 
+static void test_dev_identity()
+{
+    // Prod defaults: without --dev / *-DEV.exe every identity stays exactly
+    // what the production build has always used.
+    CHECK(!apm_dev_mode());
+    CHECK(std::wstring(apm_data_folder_name()) == L"LightAPM");
+    CHECK(std::wstring(apm_mutex_name()) == L"Local\\LightAPM.SingleInstance");
+    CHECK(std::wstring(apm_app_user_model_id()) == L"LightSuite.LightAPM");
+    CHECK(std::wstring(apm_main_window_class()) == L"LightAPM.MainWindow");
+    CHECK(std::wstring(apm_overlay_window_class()) == L"LightAPM.Overlay");
+    CHECK(std::wstring(apm_tray_panel_class()) == L"LightAPM.TrayPanel");
+    CHECK(std::wstring(apm_show_main_message_name()) == L"LightAPM.ShowMain");
+    CHECK(std::wstring(apm_quit_message_name()) == L"LightAPM.Quit");
+    CHECK(apm_main_window_title() == L"LightAPM v" LIGHTAPM_VERSION_WIDE);
+    CHECK(std::wstring(apm_overlay_window_title()) == L"LightAPM Overlay");
+    CHECK(std::wstring(apm_tray_panel_window_title()) == L"LightAPM");
+    CHECK(apm_tray_tip() == L"LightAPM");
+
+    // DEV identity: every cross-process name/path is isolated so a sandbox
+    // instance can run beside the installed app without sharing any state.
+    apm_set_dev_mode(true);
+    CHECK(apm_dev_mode());
+    CHECK(std::wstring(apm_data_folder_name()) == L"LightAPM-DEV");
+    CHECK(std::wstring(apm_mutex_name()) == L"Local\\LightAPM-DEV.SingleInstance");
+    CHECK(std::wstring(apm_app_user_model_id()) == L"LightSuite.LightAPM-DEV");
+    CHECK(std::wstring(apm_main_window_class()) == L"LightAPM-DEV.MainWindow");
+    CHECK(std::wstring(apm_overlay_window_class()) == L"LightAPM-DEV.Overlay");
+    CHECK(std::wstring(apm_tray_panel_class()) == L"LightAPM-DEV.TrayPanel");
+    CHECK(std::wstring(apm_show_main_message_name()) == L"LightAPM-DEV.ShowMain");
+    CHECK(std::wstring(apm_quit_message_name()) == L"LightAPM-DEV.Quit");
+    CHECK(apm_main_window_title() == L"LightAPM v" LIGHTAPM_VERSION_WIDE L" (DEV)");
+    CHECK(std::wstring(apm_overlay_window_title()) == L"LightAPM Overlay (DEV)");
+    CHECK(std::wstring(apm_tray_panel_window_title()) == L"LightAPM (DEV)");
+    CHECK(apm_tray_tip() == L"LightAPM v" LIGHTAPM_VERSION_WIDE L" (DEV)");
+    CHECK(!apm_path_is_dev_data_dir(L"C:\\Users\\x\\AppData\\Roaming\\LightAPM"));
+    CHECK(apm_path_is_dev_data_dir(L"C:\\Users\\x\\AppData\\Roaming\\LightAPM-DEV"));
+    CHECK(!apm_path_is_dev_data_dir(L"LightAPM-DEV"));
+    apm_set_dev_mode(false);
+    CHECK(!apm_dev_mode());
+    CHECK(std::wstring(apm_data_folder_name()) == L"LightAPM");
+    CHECK(apm_main_window_title() == L"LightAPM v" LIGHTAPM_VERSION_WIDE);
+
+    // Executable-name detection: only a basename containing "-DEV." (ASCII
+    // case-insensitive) enables DEV; prod names and folders never do.
+    CHECK(apm_path_is_dev_executable(L"C:\\apps\\LightAPM-DEV.exe"));
+    CHECK(apm_path_is_dev_executable(L"lightapm-dev.EXE"));
+    CHECK(apm_path_is_dev_executable(L"D:\\x\\LightAPM-DEV.v2.exe"));
+    CHECK(!apm_path_is_dev_executable(L"C:\\apps\\LightAPM.exe"));
+    CHECK(!apm_path_is_dev_executable(L"C:\\apps\\LightAPM-tests.exe"));
+    CHECK(!apm_path_is_dev_executable(L"C:\\LightAPM-DEV\\LightAPM.exe"));
+    CHECK(!apm_path_is_dev_executable(L""));
+}
+
 int main()
 {
     test_engine_empty_state();
@@ -874,7 +929,7 @@ int main()
     test_app_name_helpers();
     test_records_summary();
     test_fps_stamp_ring();
-
+    test_dev_identity();
     if (g_failures == 0) {
         std::printf("TEST_OK %d checks\n", g_checks);
         return 0;
