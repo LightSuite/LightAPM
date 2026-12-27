@@ -19,7 +19,7 @@ class App;
 
 class MainWindow {
 public:
-    static constexpr const wchar_t* kClassName = L"LightAPM.MainWindow";
+    static const wchar_t* class_name();
     static constexpr int kLogicalWidth = 600;
     static constexpr int kLogicalHeight = 872;
 

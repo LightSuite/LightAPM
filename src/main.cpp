@@ -6,13 +6,16 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <objbase.h>
 #include <objidl.h>
 #include <gdiplus.h>
 
 #include "app.h"
+#include "main_window.h"
 #include "text.h"
+#include "util.h"
 
 namespace {
 
@@ -54,20 +57,43 @@ void enable_per_monitor_dpi()
         set_aware();
 }
 
+// A renamed copy (LightAPM-DEV.exe) runs in dev mode even without --dev.
+bool exe_name_is_dev()
+{
+    wchar_t buf[MAX_PATH * 2] = {};
+    const DWORD len = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
+    if (len == 0)
+        return false;
+    return apm_path_is_dev_executable(std::wstring(buf, len));
+}
+
+bool dev_paths_resolve()
+{
+    wchar_t appdata[MAX_PATH] = L"";
+    wchar_t localdata[MAX_PATH] = L"";
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_APPDATA | CSIDL_FLAG_CREATE, nullptr, 0,
+                                appdata)) ||
+        FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE, nullptr, 0,
+                                localdata))) {
+        return false;
+    }
+    const std::wstring app_dir = std::wstring(appdata) + L"\\" + apm_data_folder_name();
+    const std::wstring local_dir = std::wstring(localdata) + L"\\" + apm_data_folder_name();
+    return apm_path_is_dev_data_dir(app_dir) && apm_path_is_dev_data_dir(local_dir);
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
     ComScope com;
     enable_per_monitor_dpi();
-    /* Stable taskbar identity so the button groups under LightAPM (and its
-       installed shortcut when present) instead of a generic icon. */
-    SetCurrentProcessExplicitAppUserModelID(L"LightSuite.LightAPM");
 
     bool start_minimized = false;
     bool start_silent = false;
     bool quit_requested = false;
     bool takeover = false;
+    bool dev_mode = exe_name_is_dev();
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv) {
@@ -80,13 +106,36 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                 quit_requested = true;
             else if (wcscmp(argv[i], L"--takeover") == 0)
                 takeover = true;
+            else if (wcscmp(argv[i], L"--dev") == 0)
+                dev_mode = true;
         }
         LocalFree(argv);
     }
+    // Dev mode must be known before any data path, identity or window-class
+    // lookup: it swaps in isolated folders/names so a DEV instance can run
+    // beside the installed app without touching its data or registration.
+    apm_set_dev_mode(dev_mode);
+
+    if (dev_mode) {
+        // Fail closed: a DEV instance whose isolated folders cannot be
+        // resolved must abort here, never fall back to the installed app's
+        // %APPDATA%/%LOCALAPPDATA% data.
+        if (!dev_paths_resolve()) {
+            MessageBoxW(nullptr,
+                        L"LightAPM DEV could not resolve its isolated data folders. "
+                        L"Aborting instead of touching the installed app's data.",
+                        L"LightAPM DEV", MB_ICONERROR | MB_OK);
+            return 1;
+        }
+    }
+
+    /* Stable taskbar identity so the button groups under LightAPM (and its
+       installed shortcut when present) instead of a generic icon. */
+    SetCurrentProcessExplicitAppUserModelID(apm_app_user_model_id());
 
     if (quit_requested) {
-        HWND existing = FindWindowW(MainWindow::kClassName, nullptr);
-        const UINT quit_message = RegisterWindowMessageW(L"LightAPM.Quit");
+        HWND existing = FindWindowW(MainWindow::class_name(), nullptr);
+        const UINT quit_message = RegisterWindowMessageW(apm_quit_message_name());
         if (existing && quit_message)
             PostMessageW(existing, quit_message, 0, 0);
         return 0;
@@ -99,7 +148,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     bool already_running = false;
     const int mutex_attempts = takeover ? 100 : 1;
     for (int attempt = 0; attempt < mutex_attempts; ++attempt) {
-        mutex = CreateMutexW(nullptr, TRUE, L"Local\\LightAPM.SingleInstance");
+        mutex = CreateMutexW(nullptr, TRUE, apm_mutex_name());
+        if (dev_mode && !mutex) {
+            MessageBoxW(nullptr,
+                        L"LightAPM DEV could not create its single-instance mutex. "
+                        L"Aborting instead of risking the installed app's instance.",
+                        L"LightAPM DEV", MB_ICONERROR | MB_OK);
+            return 1;
+        }
         already_running = mutex && GetLastError() == ERROR_ALREADY_EXISTS;
         if (!already_running)
             break;
@@ -109,8 +165,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
             Sleep(50);
     }
     if (already_running) {
-        const UINT show_message = RegisterWindowMessageW(L"LightAPM.ShowMain");
-        HWND existing = FindWindowW(MainWindow::kClassName, nullptr);
+        const UINT show_message = RegisterWindowMessageW(apm_show_main_message_name());
+        HWND existing = FindWindowW(MainWindow::class_name(), nullptr);
         if (existing && show_message && !start_silent) {
             /* This shortcut launch is the foreground activation; hand that
                right to the already-running instance so it can raise its window. */

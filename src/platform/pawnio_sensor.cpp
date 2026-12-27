@@ -16,6 +16,7 @@
 #include <cpuid.h>
 
 #include "sensors.h"
+#include "util.h"
 
 namespace {
 
@@ -368,11 +369,15 @@ bool pawnio_device_openable()
 
 bool pawnio_install_driver(std::wstring* error_out)
 {
+    if (apm_dev_mode())
+        return false;
     return install_driver_impl(true, error_out);
 }
 
 bool pawnio_ensure_driver()
 {
+    if (apm_dev_mode())
+        return pawnio_driver_ready();
     if (pawnio_driver_ready())
         return true;
     if (!pawnio_cpu_supported() || !process_is_elevated())

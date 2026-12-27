@@ -22,6 +22,7 @@
 #include "theme.h"
 #include "tray.h"
 #include "tray_panel.h"
+#include "util.h"
 
 constexpr UINT_PTR kTrayClickTimerId = 2;
 
@@ -75,7 +76,7 @@ public:
     {
         return history_.size() > (active_row_in_history_ ? 1u : 0u);
     }
-    bool overlay_visible() const { return settings_.overlay_visible; }
+    bool overlay_visible() const { return !apm_dev_mode() && settings_.overlay_visible; }
     bool elevated() const { return elevated_; }
     bool fps_available() const { return fps_available_; }
     int fps() const { return fps_; }

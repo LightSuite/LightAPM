@@ -13,6 +13,8 @@
 #include <sddl.h>
 #include <taskschd.h>
 
+#include "util.h"
+
 namespace {
 
 constexpr wchar_t kTaskName[] = L"LightAPM FPS";
@@ -131,6 +133,8 @@ ITaskService* connect_service()
 
 bool fps_task_ensure_installed()
 {
+    if (apm_dev_mode())
+        return false;
     ComInit com;
     ITaskService* service = connect_service();
     if (!service)
@@ -231,6 +235,8 @@ bool fps_task_ensure_installed()
 
 bool fps_task_matches_current_exe()
 {
+    if (apm_dev_mode())
+        return false;
     ComInit com;
     ITaskService* service = connect_service();
     if (!service)
@@ -317,6 +323,8 @@ bool fps_task_matches_current_exe()
 
 bool fps_task_run()
 {
+    if (apm_dev_mode())
+        return false;
     ComInit com;
     ITaskService* service = connect_service();
     if (!service)

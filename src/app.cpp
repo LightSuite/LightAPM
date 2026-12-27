@@ -137,7 +137,7 @@ bool relaunch_as_admin(bool minimized, bool silent, DWORD* out_error)
 
 UINT app_show_main_message()
 {
-    static const UINT message = RegisterWindowMessageW(L"LightAPM.ShowMain");
+    static const UINT message = RegisterWindowMessageW(apm_show_main_message_name());
     return message;
 }
 
@@ -149,7 +149,7 @@ UINT app_taskbar_created_message()
 
 UINT app_quit_message()
 {
-    static const UINT message = RegisterWindowMessageW(L"LightAPM.Quit");
+    static const UINT message = RegisterWindowMessageW(apm_quit_message_name());
     return message;
 }
 
@@ -198,6 +198,8 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
     storage_ok_ = storage_init(storage_);
     if (storage_ok_) {
         storage_load_settings(storage_, settings_);
+        if (apm_dev_mode())
+            settings_.overlay_visible = false;
         history_ = storage_load_history(storage_);
         // A --takeover instance inherits the minimized/silent intent its
         // unelevated predecessor handed off through the scheduled task.
@@ -214,17 +216,22 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
         DeleteFileW(marker.c_str());
     }
     settings_clamp(settings_);
+    if (apm_dev_mode())
+        settings_.overlay_visible = false;
     theme_ = load_theme();
-    link_ok_ = lightlink_init("apm") != 0;
+    link_ok_ = !apm_dev_mode() && lightlink_init("apm") != 0;
 
     apply_input_flags();
-    if (!input_hook_start(&input_queue_)) {
+    if (apm_dev_mode()) {
+        hooks_started_ = false;
+    } else if (!input_hook_start(&input_queue_)) {
         MessageBoxW(nullptr,
                     L"LightAPM could not install the global keyboard and mouse hooks.",
                     L"LightAPM", MB_ICONERROR | MB_OK);
         return false;
+    } else {
+        hooks_started_ = true;
     }
-    hooks_started_ = true;
 
     engine_.reset();
     stats_ = engine_.stats();
@@ -335,7 +342,8 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
 
     overlay_.apply_state();
     if (!silent_)
-        tray_.add(main_window_.hwnd(), icon_small_ ? icon_small_ : icon_big_, L"LightAPM");
+        tray_.add(main_window_.hwnd(), icon_small_ ? icon_small_ : icon_big_,
+                  apm_tray_tip());
     update_tooltip(true);
 
     register_hotkeys();
@@ -427,6 +435,8 @@ void App::apply_input_flags()
 
 void App::register_hotkeys()
 {
+    if (apm_dev_mode())
+        return;
     HWND hwnd = main_window_.hwnd();
     if (!hwnd)
         return;
@@ -626,7 +636,7 @@ void App::update_tooltip(bool force)
     if (!hwnd)
         return;
 
-    std::wstring tooltip = L"LightAPM";
+    std::wstring tooltip = apm_tray_tip();
     if (paused_)
         tooltip += L" - paused";
     else
@@ -810,8 +820,10 @@ void App::tick()
         hardware_ = hardware_monitor_read();
         accumulate_session_temps();
         refresh_ui();
-        poll_lightlink_commands();
-        publish_lightlink_state();
+        if (!apm_dev_mode()) {
+            poll_lightlink_commands();
+            publish_lightlink_state();
+        }
     }
 
     if (wall - last_tooltip_ms_ >= 1000) {
@@ -847,6 +859,13 @@ void App::toggle_pause()
 
 void App::toggle_overlay()
 {
+    if (apm_dev_mode()) {
+        // DEV wall: the overlay window can never be shown in the sandbox.
+        settings_.overlay_visible = false;
+        overlay_.apply_state();
+        refresh_ui();
+        return;
+    }
     settings_.overlay_visible = !settings_.overlay_visible;
     sync_fps_monitor_with_overlay();
     overlay_.apply_state();
@@ -942,6 +961,8 @@ void App::reset_overlay_layout()
 
 void App::install_cpu_sensor_driver()
 {
+    if (apm_dev_mode())
+        return;
     if (!pawnio_cpu_supported()) {
         MessageBoxW(main_window_.hwnd(),
                     L"This processor does not have a supported PawnIO CPU temperature sensor "
@@ -1017,6 +1038,8 @@ void App::update_fps()
 
 void App::run_as_admin()
 {
+    if (apm_dev_mode())
+        return;
     if (elevated_)
         return;
     DWORD error = 0;
@@ -1034,6 +1057,8 @@ void App::run_as_admin()
 
 bool App::confirm_relaunch_as_admin()
 {
+    if (apm_dev_mode())
+        return false;
     const int choice = MessageBoxW(
         main_window_.hwnd(),
         L"LightAPM reads the frame rate with Windows ETW, the same method PresentMon uses, "
@@ -1234,7 +1259,8 @@ void App::show_main()
         // Leaving --silent startup: restore the tray icon (visible=1).
         silent_ = false;
         if (!tray_.added())
-            tray_.add(main_window_.hwnd(), icon_small_ ? icon_small_ : icon_big_, L"LightAPM");
+            tray_.add(main_window_.hwnd(), icon_small_ ? icon_small_ : icon_big_,
+                      apm_tray_tip());
         update_tooltip(true);
     }
     main_window_.show();
@@ -1378,7 +1404,7 @@ TrayPanelState App::tray_panel_state() const
     out.cpu_temp_deci_c = hardware_.cpu_temp_deci_c;
     out.gpu_temp_available = hardware_.gpu_temp_available;
     out.gpu_temp_deci_c = hardware_.gpu_temp_deci_c;
-    out.overlay_visible = settings_.overlay_visible;
+    out.overlay_visible = !apm_dev_mode() && settings_.overlay_visible;
     out.elevated = elevated_;
     out.can_reset = session_active_;
     if (pawnio_driver_ready()) {

@@ -20,6 +20,7 @@
 #include <objbase.h>
 
 #include "fps_ring.h"
+#include "util.h"
 
 #ifndef EVENT_FILTER_TYPE_EVENT_ID
 #define EVENT_FILTER_TYPE_EVENT_ID 0x80000200
@@ -293,6 +294,12 @@ DWORD WINAPI trace_thread(LPVOID)
 
 bool fps_monitor_start()
 {
+    if (apm_dev_mode()) {
+        // DEV never opens an ETW session; report access-denied so callers
+        // take their quiet "unavailable" branch instead of an error dialog.
+        g_last_error = ERROR_ACCESS_DENIED;
+        return false;
+    }
     if (g_running)
         return true;
 

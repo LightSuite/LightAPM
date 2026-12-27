@@ -119,6 +119,11 @@ LONG outer_height(int dpi)
 
 } // namespace
 
+const wchar_t* MainWindow::class_name()
+{
+    return apm_main_window_class();
+}
+
 bool MainWindow::DrawState::operator==(const DrawState& other) const
 {
     return std::tie(apm, keys_window, clicks_window, peak, average, total_keys, total_clicks,
@@ -167,7 +172,7 @@ void MainWindow::create(App* app, HINSTANCE instance)
                                                GetSystemMetrics(SM_CXSMICON),
                                                GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.lpszClassName = kClassName;
+    wc.lpszClassName = class_name();
     RegisterClassExW(&wc);
 
     dpi_ = static_cast<int>(GetDpiForSystem());
@@ -186,7 +191,7 @@ void MainWindow::create(App* app, HINSTANCE instance)
     const int x = work.left + ((work.right - work.left) - outer_width) / 2;
     const int y = work.top + ((work.bottom - work.top) - outer_height) / 2;
 
-    hwnd_ = CreateWindowExW(0, kClassName, L"LightAPM v" LIGHTAPM_VERSION_WIDE, style,
+    hwnd_ = CreateWindowExW(0, class_name(), apm_main_window_title().c_str(), style,
                             x, y, outer_width, outer_height,
                             nullptr, nullptr, instance, this);
     if (!hwnd_) {
@@ -588,7 +593,9 @@ void MainWindow::paint(HDC target, int width, int height)
             RECT label_rect{ cell_left, top + s(8), cell_right, top + s(26) };
             RECT value_rect{ cell_left, top + s(27), cell_right, top + s(52) };
             canvas.text(font_small_, metrics[i].label, label_rect, DT_LEFT, theme.text2);
-            canvas.text(font_metric_, metrics[i].value, value_rect, DT_LEFT,
+            const std::wstring fitted_value =
+                fit_text_to_width(canvas, font_metric_, metrics[i].value, cell_right - cell_left);
+            canvas.text(font_metric_, fitted_value, value_rect, DT_LEFT,
                         paused ? theme.warn : theme.accent);
         }
     }
