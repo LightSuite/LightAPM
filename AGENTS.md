@@ -51,7 +51,6 @@ Version: only `src\app_version.h` (+ `src\setup\setup.manifest` = `<version>.0`)
 - FPS only via ETW present events (no injection/hooks); elevation only for that. CPU temp chain PawnIO -> HWiNFO -> Libre/OHM WMI -> ACPI; never hardcode vendor/board.
 - Portable deps only: Windows system DLLs. PawnIO unmodified (GPL-2.0/LGPL-2.1), notices current.
 - No hardcoded user paths/drives: `%APPDATA%`, `%LOCALAPPDATA%`, `HKCU`/`HKLM`, current-exe paths.
-- Never commit/push/tag/publish unless asked. Code/docs English; chat Spanish.
 
 ## DEV sandbox (agent build; never prod)
 
