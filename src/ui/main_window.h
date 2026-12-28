@@ -55,6 +55,8 @@ private:
         ID_TAB_HISTORY,
         ID_IDLE_TIMEOUT,
         ID_ADMIN,
+        ID_UPDATE_ACTION,
+        ID_SENSOR_ACTION,
         ID_HISTORY_DELETE,
         ID_OVERLAY_TOGGLE_BASE = 100,
         ID_OVERLAY_UP_BASE = 130,
@@ -128,12 +130,13 @@ private:
     int history_selection() const;
     void clamp_history_state();
     void layout();
+    void layout_system_actions();
     void recreate_fonts();
     void destroy_fonts();
     void paint(HDC target, int width, int height);
     DrawState current_draw_state() const;
 
-    int hit_test(POINT pt) const;
+    int hit_test(POINT pt);
     void update_hover(POINT pt);
     void on_mouse_down(POINT pt);
     void on_mouse_move(POINT pt);
@@ -206,6 +209,12 @@ private:
     RECT rc_scale_hit_{};
     RECT rc_idle_timeout_{};
     RECT rc_admin_{};
+    RECT rc_update_button_{};
+    RECT rc_update_row_{};
+    RECT rc_sensor_action_{};
+    RECT rc_sensor_row_{};
+    int update_button_width_ = 0;
+    int sensor_button_width_ = 0;
     RECT rc_history_summary_{};
     RECT rc_history_list_{};
     RECT rc_history_detail_{};

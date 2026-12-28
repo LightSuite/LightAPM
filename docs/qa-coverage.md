@@ -13,14 +13,14 @@ Harness legend (windowless, tests only, fake state, gitignored output):
   `UX_ALL_DONE ran=15 failures=0`; per-step PASS/FAIL + PNG; main is a
   hidden HWND driven directly, tray panel a hidden HWND via
   `SendMessageW`, overlay drawn into its own DIB).
-  Steps per run: main 49, tray 37, jump 15, overlay 10, edge 27.
+  Steps per run: main 54, tray 37, jump 15, overlay 10, edge 28.
 - `render:<case>` - `build\test_render.exe --render build\qa\renders`
-  (11 cases x 4 variants = 44 PNG, `RENDER_DONE written=44 failures=0`):
-  main empty/active/paused-extreme/admin, overlay bar/bar-paused-
-  unavailable/box-all, tray normal/paused-sensor-missing/confirm-reset/
-  idle-scrolled.
-- `tests` - `build\LightAPM-tests.exe` (`TEST_OK 460 checks`: DEV
-  identity/fail-closed walls + pure format/session/settings logic).
+  (13 cases x 4 variants = 52 PNG, `RENDER_DONE written=52 failures=0`):
+  main empty/active/paused-extreme/admin/updates/updates-long, overlay bar/
+  bar-paused-unavailable/box-all, tray normal/paused-sensor-missing/
+  confirm-reset/idle-scrolled.
+- `tests` - `build\LightAPM-tests.exe` (`TEST_OK 480 checks`: DEV
+  identity/fail-closed walls + pure format/session/settings/release logic).
 
 Status: **tested** | **fails** (known defect) | **NC** (not coverable
 windowless, reason) | **pending** (harness item feasible, not written).
@@ -45,7 +45,9 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | Idle auto-end cycle (30/60/90/120/180/300/600 s) | idle control | tested full wrap `flow:main#44`; session semantics pure `tests` |
 | Overlay opacity slider (35–100, snap, clamp, wheel/key inert, capture-loss) | `ID_SLIDER_OPACITY`, `DRAG_*` | tested `flow:main#37..43` |
 | Overlay scale slider (75–150, snap-5, clamp, capture-loss) | `ID_SLIDER_SCALE` | tested `flow:main#39..43` |
-| Admin pill (`Run as administrator` / `✓ Running as administrator`) | `ID_ADMIN` | tested `flow:main#45..46` (hit, disabled when elevated, DEV no-op), `flow:edge#08/#22..24` |
+| Admin pill (`Run as administrator` / elevated `Running as administrator`, no icon) | `ID_ADMIN` | tested `flow:main#45..46` (hit, disabled when elevated, DEV no-op), `flow:edge#08/#22..24`; measured width + fitting covered by `render:main/admin` (light/dark 96/144) |
+| Updates & devices: two stacked rows (update, PawnIO), each status left + right-aligned measured adaptive button (`ID_UPDATE_ACTION` single button: Check for updates / Download & Install / Downloading... / Verifying... / Installing..., disabled while busy; PawnIO `ID_SENSOR_ACTION` Install/Repair), ellipsized status left, progress bar | `ID_UPDATE_ACTION`, `ID_SENSOR_ACTION`, `paint` Options | tested `flow:main#47..51` (stacked hit map/geometry, DEV walls for check/install/sensor, busy-disabled, available + downloading progress render), `flow:edge`; pixels `render:main/updates` (available + Not installed) and `render:main/updates-long` across light/dark 96/144; real GitHub network/update install = **NC** here (verified separately in local acceptance; DEV wall blocks in harness) |
+| Release parser/version compare/asset pick/SHA-256 sidecar | `core/release.*` | pure `tests` (`test_release_update_logic`); live HTTP/SHA256/install in platform updater = **NC** in unit tests (DEV wall) |
 | Right-click main background = no-op | `hit_test` | tested `flow:main#47` |
 | Records card: Clear button + disabled after clear | clear rect | tested `flow:main#49`, `flow:edge#04` (inert empty), disabled while only live row pure `tests` |
 | Records summaries: best peak (+app/date), CPU/GPU temp lines, Last 7 days bars | `records_summarize` | pure `tests`; pixels `render:main/*`, `render:main/paused-extreme` |
@@ -118,12 +120,13 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | Surface | Code | Status |
 |---|---|---|
 | Installer wizard pages, SYSTEM CHECK, Done, uninstall confirm/done, shortcuts option | `src\setup\setup.*` | **pending** (no windowless render/flow harness for the setup exe; `render_windows.cpp` covers main/overlay/tray only) |
-| Real elevated install/uninstall (UAC, HKLM, task, shortcuts, payload, `--remove-data`) | `setup.cpp`, `scripts\test_installer.ps1` | **NC** in this phase (UAC/install forbidden; sandboxed scripted gate exists separately) |
+| Real elevated install/uninstall (UAC, HKLM, task, shortcuts, payload, `--remove-data`, unattended self-elevation, COM task creation + fixed-path validation, PawnIO `--install-driver`, all-users shortcuts) | `setup.cpp`, `scripts\test_installer.ps1` | **NC** in automated harness; manual local acceptance verified clean old v1.10.4 install -> v1.11.0 update (hash matched, public shortcuts, task Highest, PawnIO 2.2.0.0) |
+| Static runtime link guard (`-static`, no libwinpthread/libgcc/libstdc++ imports) | `scripts\build-incremental.ps1` | build-time gate `Assert-NoDynamicRuntimeDlls` on app/tests/render/setup |
 
 ## 7. Summary counts (surface rows above)
 
-- rows: 66 (5 pixel-only rows)
-- tested: 40
+- rows: 69 (5 pixel-only rows)
+- tested: 42
 - fails: 0
 - NC: 25
 - pending: 2

@@ -183,8 +183,11 @@ bool fps_task_ensure_installed()
         }
 
         const std::wstring exe = executable_path();
+        const bool exe_ok = !exe.empty() &&
+                            GetFileAttributesW(exe.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                            !apm_path_is_dev_executable(exe);
         bool action_ok = false;
-        if (SUCCEEDED(definition->get_Actions(&actions)) && actions && !exe.empty()) {
+        if (SUCCEEDED(definition->get_Actions(&actions)) && actions && exe_ok) {
             if (SUCCEEDED(actions->Create(TASK_ACTION_EXEC, &action)) && action &&
                 SUCCEEDED(action->QueryInterface(kIidExecAction,
                                                  reinterpret_cast<void**>(&exec))) &&
@@ -196,7 +199,7 @@ bool fps_task_ensure_installed()
             }
         }
 
-        if (!sid.empty() && !exe.empty() && action_ok) {
+        if (!sid.empty() && exe_ok && action_ok) {
             Bstr name(kTaskName);
             VARIANT user;
             VariantInit(&user);
@@ -291,6 +294,8 @@ bool fps_task_matches_current_exe()
                         arguments = nullptr;
                         const std::wstring exe = executable_path();
                         matches = !exe.empty() &&
+                                  GetFileAttributesW(exe.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                                  GetFileAttributesW(task_path.c_str()) != INVALID_FILE_ATTRIBUTES &&
                                   _wcsicmp(task_path.c_str(), exe.c_str()) == 0 &&
                                   task_arguments.find(L"--takeover") != std::wstring::npos;
                     }

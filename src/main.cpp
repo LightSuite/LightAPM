@@ -14,6 +14,7 @@
 
 #include "app.h"
 #include "main_window.h"
+#include "pawnio_sensor.h"
 #include "text.h"
 #include "util.h"
 
@@ -93,6 +94,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     bool start_silent = false;
     bool quit_requested = false;
     bool takeover = false;
+    bool install_driver = false;
     bool dev_mode = exe_name_is_dev();
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -106,6 +108,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                 quit_requested = true;
             else if (wcscmp(argv[i], L"--takeover") == 0)
                 takeover = true;
+            else if (wcscmp(argv[i], L"--install-driver") == 0)
+                install_driver = true;
             else if (wcscmp(argv[i], L"--dev") == 0)
                 dev_mode = true;
         }
@@ -127,6 +131,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                         L"LightAPM DEV", MB_ICONERROR | MB_OK);
             return 1;
         }
+    }
+
+    if (install_driver) {
+        // Internal helper for setup/update: installs or repairs PawnIO with the
+        // calling process's elevation (no UI, no single-instance mutex).
+        if (dev_mode)
+            return 1;
+        if (!pawnio_cpu_supported())
+            return 0;
+        if (pawnio_driver_ready() && pawnio_device_openable())
+            return 0;
+        std::wstring error;
+        const bool ok = pawnio_driver_ready() ? pawnio_repair_driver(&error)
+                                              : pawnio_install_driver(&error);
+        return ok ? 0 : 1;
     }
 
     /* Stable taskbar identity so the button groups under LightAPM (and its

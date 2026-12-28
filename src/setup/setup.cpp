@@ -27,12 +27,15 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <objbase.h>
+#include <oleauto.h>
+#include <sddl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <initguid.h>
 #include <knownfolders.h>
 #include <cpuid.h>
+#include <taskschd.h>
 
 #include "app_version.h"
 #include "gfx.h"
@@ -63,6 +66,7 @@ struct Options {
     bool no_desktop = false;
     bool no_startmenu = false;
     bool no_launch = false;
+    bool launch_after_install = false;
     std::wstring dir_override;
     std::wstring uninstall_dir;
     bool uninstall_remove_data = false;
@@ -204,15 +208,15 @@ std::wstring legacy_install_dir()
     return base.empty() ? std::wstring() : join_ws(join_ws(base, L"Programs"), L"LightAPM");
 }
 
-std::wstring desktop_lnk()
+std::wstring desktop_lnk(bool all_users)
 {
-    std::wstring dir = known_folder(FOLDERID_Desktop);
+    std::wstring dir = known_folder(all_users ? FOLDERID_PublicDesktop : FOLDERID_Desktop);
     return join_ws(dir, L"LightAPM.lnk");
 }
 
-std::wstring startmenu_lnk()
+std::wstring startmenu_lnk(bool all_users)
 {
-    std::wstring dir = known_folder(FOLDERID_Programs);
+    std::wstring dir = known_folder(all_users ? FOLDERID_CommonPrograms : FOLDERID_Programs);
     return join_ws(dir, L"LightAPM.lnk");
 }
 
@@ -440,36 +444,216 @@ bool close_running_app()
     return stopped;
 }
 
-// (Re)creates the on-demand elevated task pointing at the just-installed
-// exe, so unelevated launches hand off to it without any UAC prompt —
-// including right after an update, instead of deleting the task and asking
-// for administrator rights again on the next visible launch.
-void create_scheduled_task(const std::wstring& exe)
-{
-    wchar_t sys[MAX_PATH] = L"";
-    const UINT n = GetSystemDirectoryW(sys, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH)
-        return;
-    const std::wstring schtasks = std::wstring(sys, n) + L"\\schtasks.exe";
-    if (GetFileAttributesW(schtasks.c_str()) == INVALID_FILE_ATTRIBUTES)
-        return;
-    std::wstring cmd = L"\"" + schtasks + L"\" /Create /F /TN \"" + std::wstring(kScheduledTask) +
-                       L"\" /TR \"\\\"" + exe + L"\\\" --takeover\" /RL HIGHEST /IT /SC ONCE /ST 00:00";
-    std::vector<wchar_t> buffer(cmd.begin(), cmd.end());
-    buffer.push_back(L'\0');
-    STARTUPINFOW si = {};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi = {};
-    if (CreateProcessW(schtasks.c_str(), buffer.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
-                       nullptr, &si, &pi)) {
-        WaitForSingleObject(pi.hProcess, 5000);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
+// ------------------------------------------------------ elevated task ------
+// Per-user, on-demand task "LightAPM FPS" that starts the fixed installed
+// exe with --takeover and highest privileges. Created elevated by setup/update
+// so later launches hand off FPS/ETW and PawnIO admin work without repeated
+// UAC prompts.
+
+const GUID kClsidTaskScheduler = { 0x0f87369f, 0xa4e5, 0x4cfc,
+                                  { 0xbd, 0x3e, 0x73, 0xe6, 0x15, 0x45, 0x72, 0xdd } };
+const GUID kIidTaskService = { 0x2faba4c7, 0x4da9, 0x4013,
+                               { 0x96, 0x97, 0x20, 0xcc, 0x3f, 0xd4, 0x0f, 0x85 } };
+const GUID kIidExecAction = { 0x4c3d624d, 0xfd6b, 0x49a3,
+                              { 0xb9, 0xb7, 0x09, 0xcb, 0x3c, 0xd3, 0xf0, 0x47 } };
+
+class TaskCom {
+public:
+    TaskCom()
+    {
+        hr_ = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     }
+    ~TaskCom()
+    {
+        if (SUCCEEDED(hr_))
+            CoUninitialize();
+    }
+    TaskCom(const TaskCom&) = delete;
+    TaskCom& operator=(const TaskCom&) = delete;
+
+private:
+    HRESULT hr_ = E_FAIL;
+};
+
+struct TaskBstr {
+    explicit TaskBstr(const std::wstring& value)
+        : value_(SysAllocStringLen(value.data(), static_cast<UINT>(value.size())))
+    {
+    }
+    ~TaskBstr()
+    {
+        if (value_)
+            SysFreeString(value_);
+    }
+    TaskBstr(const TaskBstr&) = delete;
+    TaskBstr& operator=(const TaskBstr&) = delete;
+    operator BSTR() const { return value_; }
+    BSTR value_ = nullptr;
+};
+
+std::wstring task_current_user_sid()
+{
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        return std::wstring();
+    DWORD size = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    std::vector<unsigned char> buffer(size);
+    std::wstring result;
+    if (size > 0 && GetTokenInformation(token, TokenUser, buffer.data(), size, &size)) {
+        const auto* user = reinterpret_cast<const TOKEN_USER*>(buffer.data());
+        LPWSTR text = nullptr;
+        if (ConvertSidToStringSidW(user->User.Sid, &text)) {
+            result = text;
+            LocalFree(text);
+        }
+    }
+    CloseHandle(token);
+    return result;
+}
+
+ITaskService* task_connect_service()
+{
+    ITaskService* service = nullptr;
+    if (FAILED(CoCreateInstance(kClsidTaskScheduler, nullptr, CLSCTX_INPROC_SERVER, kIidTaskService,
+                                reinterpret_cast<void**>(&service))) ||
+        !service)
+        return nullptr;
+    VARIANT empty;
+    VariantInit(&empty);
+    if (FAILED(service->Connect(empty, empty, empty, empty))) {
+        service->Release();
+        return nullptr;
+    }
+    return service;
+}
+
+// Only the canonical per-machine install path may receive the elevated task;
+// never a temp/custom/DEV path or a missing exe.
+bool is_safe_task_exe(const std::wstring& exe, const std::wstring& install_dir)
+{
+    if (exe.empty() || install_dir.empty())
+        return false;
+    const std::wstring expected = join_ws(default_install_dir(), L"LightAPM.exe");
+    if (lower_ws(exe) != lower_ws(expected))
+        return false;
+    if (lower_ws(join_ws(install_dir, L"LightAPM.exe")) != lower_ws(exe))
+        return false;
+    if (!file_exists(exe))
+        return false;
+    return lower_ws(exe).find(L"-dev.") == std::wstring::npos;
+}
+
+void create_scheduled_task(const std::wstring& exe, const std::wstring& install_dir)
+{
+    if (!is_safe_task_exe(exe, install_dir))
+        return;
+    TaskCom com;
+    ITaskService* service = task_connect_service();
+    if (!service)
+        return;
+    ITaskFolder* folder = nullptr;
+    ITaskDefinition* definition = nullptr;
+    IRegistrationInfo* info = nullptr;
+    IPrincipal* principal = nullptr;
+    ITaskSettings* settings = nullptr;
+    IActionCollection* actions = nullptr;
+    IAction* action = nullptr;
+    IExecAction* exec = nullptr;
+    IRegisteredTask* registered = nullptr;
+
+    TaskBstr root(L"\\");
+    if (SUCCEEDED(service->GetFolder(root, &folder)) && folder &&
+        SUCCEEDED(service->NewTask(0, &definition)) && definition) {
+        if (SUCCEEDED(definition->get_RegistrationInfo(&info)) && info) {
+            TaskBstr description(L"Run LightAPM elevated for FPS and CPU sensor access");
+            info->put_Description(description);
+        }
+        const std::wstring sid = task_current_user_sid();
+        if (SUCCEEDED(definition->get_Principal(&principal)) && principal && !sid.empty()) {
+            TaskBstr user(sid);
+            principal->put_UserId(user);
+            principal->put_LogonType(TASK_LOGON_INTERACTIVE_TOKEN);
+            principal->put_RunLevel(TASK_RUNLEVEL_HIGHEST);
+        }
+        if (SUCCEEDED(definition->get_Settings(&settings)) && settings) {
+            settings->put_AllowHardTerminate(VARIANT_TRUE);
+            settings->put_DisallowStartIfOnBatteries(VARIANT_FALSE);
+            settings->put_StopIfGoingOnBatteries(VARIANT_FALSE);
+            settings->put_StartWhenAvailable(VARIANT_FALSE);
+            settings->put_RunOnlyIfNetworkAvailable(VARIANT_FALSE);
+            settings->put_Enabled(VARIANT_TRUE);
+            settings->put_Hidden(VARIANT_FALSE);
+            settings->put_RunOnlyIfIdle(VARIANT_FALSE);
+            settings->put_WakeToRun(VARIANT_FALSE);
+            settings->put_MultipleInstances(TASK_INSTANCES_IGNORE_NEW);
+            TaskBstr limit(L"PT0S");
+            settings->put_ExecutionTimeLimit(limit);
+        }
+        bool action_ok = false;
+        if (SUCCEEDED(definition->get_Actions(&actions)) && actions) {
+            if (SUCCEEDED(actions->Create(TASK_ACTION_EXEC, &action)) && action &&
+                SUCCEEDED(action->QueryInterface(kIidExecAction,
+                                                 reinterpret_cast<void**>(&exec))) &&
+                exec) {
+                TaskBstr path(exe);
+                TaskBstr arguments(L"--takeover");
+                action_ok = SUCCEEDED(exec->put_Path(path)) &&
+                            SUCCEEDED(exec->put_Arguments(arguments));
+            }
+        }
+        if (!sid.empty() && action_ok) {
+            TaskBstr name(kScheduledTask);
+            VARIANT user;
+            VariantInit(&user);
+            VARIANT password;
+            VariantInit(&password);
+            VARIANT sddl;
+            VariantInit(&sddl);
+            folder->RegisterTaskDefinition(name, definition, TASK_CREATE_OR_UPDATE, user, password,
+                                           TASK_LOGON_INTERACTIVE_TOKEN, sddl, &registered);
+        }
+    }
+    if (registered)
+        registered->Release();
+    if (exec)
+        exec->Release();
+    if (action)
+        action->Release();
+    if (actions)
+        actions->Release();
+    if (settings)
+        settings->Release();
+    if (principal)
+        principal->Release();
+    if (info)
+        info->Release();
+    if (definition)
+        definition->Release();
+    if (folder)
+        folder->Release();
+    service->Release();
 }
 
 void delete_scheduled_task()
 {
+    bool deleted = false;
+    {
+        TaskCom com;
+        ITaskService* service = task_connect_service();
+        if (service) {
+            ITaskFolder* folder = nullptr;
+            TaskBstr root(L"\\");
+            TaskBstr name(kScheduledTask);
+            if (SUCCEEDED(service->GetFolder(root, &folder)) && folder) {
+                deleted = SUCCEEDED(folder->DeleteTask(name, 0));
+                folder->Release();
+            }
+            service->Release();
+        }
+    }
+    if (deleted)
+        return;
     wchar_t sys[MAX_PATH] = L"";
     const UINT n = GetSystemDirectoryW(sys, MAX_PATH);
     if (n == 0 || n >= MAX_PATH)
@@ -491,20 +675,25 @@ void delete_scheduled_task()
     }
 }
 
-// Clean up a previous per-user install (HKCU uninstall entry and
-// %LOCALAPPDATA%\Programs\LightAPM) before laying down the per-machine copy.
+// Clean up previous per-user installs (HKCU uninstall entry, per-user
+// shortcuts and %LOCALAPPDATA%\Programs\LightAPM) before laying down the
+// per-machine copy with all-users shortcuts.
 void cleanup_legacy_per_user(const std::wstring& new_dir)
 {
     reg_delete_tree(HKEY_CURRENT_USER, kUninstallKey);
+    delete_file_if_exists(desktop_lnk(false));
+    delete_file_if_exists(startmenu_lnk(false));
     const std::wstring old_dir = legacy_install_dir();
     if (old_dir.empty() || lower_ws(old_dir) == lower_ws(new_dir))
         return;
     if (!file_exists(join_ws(old_dir, L"LightAPM.exe")))
         return;
-    delete_file_if_exists(desktop_lnk());
-    delete_file_if_exists(startmenu_lnk());
     remove_dir_recursive(old_dir);
 }
+
+bool cpu_sensor_supported();
+bool pawnio_status(std::wstring& text, int& state);
+void install_driver_step(const std::wstring& exe);
 
 bool install_product(const std::wstring& dir, bool create_desktop, bool create_startmenu,
                      bool elevated_allowed_system, std::wstring& status, bool& error)
@@ -535,16 +724,16 @@ bool install_product(const std::wstring& dir, bool create_desktop, bool create_s
             return fail(L"Could not install the uninstaller to " + uninst);
     }
     if (create_desktop)
-        create_link(desktop_lnk(), exe, dir, kAppDescription, exe);
+        create_link(desktop_lnk(elevated_allowed_system), exe, dir, kAppDescription, exe);
     if (create_startmenu)
-        create_link(startmenu_lnk(), exe, dir, kAppDescription, exe);
+        create_link(startmenu_lnk(elevated_allowed_system), exe, dir, kAppDescription, exe);
     if (elevated_allowed_system) {
         update_run_value_if_present(exe);
-        // (Re)create the elevated task for this exe: a task left over from
-        // an older install location would keep starting the old executable,
-        // and deleting it would make the next visible launch ask for
-        // administrator rights again until an elevated run recreates it.
-        create_scheduled_task(exe);
+        // (Re)create the elevated task for the fixed installed exe: a task
+        // left over from an older install location would keep starting the
+        // old executable, and deleting it would make the next visible launch
+        // ask for administrator rights again until an elevated run recreates it.
+        create_scheduled_task(exe, dir);
         wchar_t date[16] = L"";
         SYSTEMTIME st{};
         GetLocalTime(&st);
@@ -569,6 +758,9 @@ bool install_product(const std::wstring& dir, bool create_desktop, bool create_s
                       static_cast<DWORD>((size_bytes + 1023) / 1024));
         reg_set_dword(HKEY_LOCAL_MACHINE, kUninstallKey, L"NoModify", 1);
         reg_set_dword(HKEY_LOCAL_MACHINE, kUninstallKey, L"NoRepair", 1);
+        // Install/repair the CPU sensor driver now while setup is already
+        // elevated, using the installed exe's embedded signed installer.
+        install_driver_step(exe);
     }
     status = L"LightAPM " LIGHTAPM_VERSION_WIDE L" installed to " + dir;
     return true;
@@ -578,8 +770,11 @@ bool uninstall_cleanup(const std::wstring& dir, bool remove_data, bool remove_sy
 {
     const bool stopped = close_running_app();
     bool ok = stopped;
-    if (!delete_file_if_exists(desktop_lnk()) || !delete_file_if_exists(startmenu_lnk()))
-        ok = false;
+    for (bool all_users : { false, true }) {
+        if (!delete_file_if_exists(desktop_lnk(all_users)) ||
+            !delete_file_if_exists(startmenu_lnk(all_users)))
+            ok = false;
+    }
     delete_run_value();
     if (remove_system) {
         reg_delete_tree(HKEY_LOCAL_MACHINE, kUninstallKey);
@@ -665,6 +860,37 @@ bool elevate_and_relaunch(const std::wstring& extra_args)
         return false;
     if (sei.hProcess)
         CloseHandle(sei.hProcess);
+    return true;
+}
+
+// Self-elevates an unattended setup action and waits for the elevated child
+// so the caller gets its real exit code (no second click/window).
+bool elevate_and_wait(const std::wstring& extra_args, DWORD& exit_code)
+{
+    exit_code = 1;
+    const std::wstring self = module_path();
+    std::wstring args = extra_args;
+    if (!args.empty())
+        args.push_back(L' ');
+    args += L"--elevated";
+    SHELLEXECUTEINFOW sei{};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+    sei.lpVerb = L"runas";
+    sei.lpFile = self.c_str();
+    sei.lpParameters = args.c_str();
+    sei.nShow = SW_HIDE;
+    if (!ShellExecuteExW(&sei))
+        return false;
+    if (!sei.hProcess) {
+        exit_code = 0;
+        return true;
+    }
+    WaitForSingleObject(sei.hProcess, INFINITE);
+    DWORD code = 1;
+    if (GetExitCodeProcess(sei.hProcess, &code))
+        exit_code = code;
+    CloseHandle(sei.hProcess);
     return true;
 }
 
@@ -876,6 +1102,24 @@ bool pawnio_status(std::wstring& text, int& state)
     state = 1;
     text = L"Not installed - CPU sensor unsupported";
     return false;
+}
+
+void install_driver_step(const std::wstring& exe)
+{
+    if (exe.empty() || !file_exists(exe) || !cpu_sensor_supported())
+        return;
+    const std::wstring cmd = L"\"" + exe + L"\" --install-driver";
+    std::vector<wchar_t> mutable_cmd(cmd.begin(), cmd.end());
+    mutable_cmd.push_back(L'\0');
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(exe.c_str(), mutable_cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                        nullptr, nullptr, &si, &pi))
+        return;
+    WaitForSingleObject(pi.hProcess, 180000);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
 }
 
 void detect_hardware(SetupState& st)
@@ -1347,6 +1591,8 @@ Options parse_options()
             o.no_startmenu = true;
         else if (a == L"--no-launch")
             o.no_launch = true;
+        else if (a == L"--launch")
+            o.launch_after_install = true;
         else if (a == L"--remove-data")
             o.uninstall_remove_data = true;
         else if (a == L"--uninstall-continue")
@@ -1407,15 +1653,42 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
 
     if (g_opt.unattended) {
-        if (g_opt.uninstall_mode) {
-            if (!g_opt.elevated && !g_opt.no_system) {
-                std::wstring args = L"--uninstall --unattended";
+        // Unattended setup/admin actions self-elevate once (UAC) and wait for
+        // the elevated child so exit codes reflect the real install result.
+        if (!g_opt.elevated && !g_opt.no_system) {
+            std::wstring args = g_opt.uninstall_mode ? L"--uninstall --unattended" : L"--unattended";
+            if (!g_opt.dir_override.empty())
+                args += L" --dir \"" + g_opt.dir_override + L"\"";
+            if (g_opt.uninstall_mode) {
                 if (g_opt.uninstall_remove_data)
                     args += L" --remove-data";
-                if (!g_opt.dir_override.empty())
-                    args += L" --dir \"" + g_opt.dir_override + L"\"";
-                return elevate_and_relaunch(args) ? 0 : 1;
+            } else {
+                if (g_opt.no_shortcuts)
+                    args += L" --no-shortcuts";
+                if (g_opt.no_desktop)
+                    args += L" --no-desktop";
+                if (g_opt.no_startmenu)
+                    args += L" --no-startmenu";
+                if (g_opt.no_launch)
+                    args += L" --no-launch";
+                if (g_opt.launch_after_install)
+                    args += L" --launch";
             }
+            if (g_opt.uninstall_mode) {
+                DWORD code = 1;
+                if (!elevate_and_wait(args, code))
+                    return 1;
+                return static_cast<int>(code);
+            }
+            // Setup switched to --unattended --launch for in-app updates:
+            // waiting here is only for the elevated child to finish creating
+            // the task/driver; the child relaunches the app itself.
+            DWORD code = 1;
+            if (!elevate_and_wait(args, code))
+                return 1;
+            return static_cast<int>(code);
+        }
+        if (g_opt.uninstall_mode) {
             const std::wstring dir = !g_opt.dir_override.empty() ? g_opt.dir_override
                                       : !g_opt.uninstall_dir.empty() ? g_opt.uninstall_dir
                                                                      : default_install_dir();
@@ -1428,6 +1701,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         const bool ok = install_product(dir, !g_opt.no_shortcuts && !g_opt.no_desktop,
                                         !g_opt.no_shortcuts && !g_opt.no_startmenu,
                                         !g_opt.no_system && g_opt.elevated, status, error);
+        if (ok && g_opt.launch_after_install && !g_opt.no_launch)
+            launch_app_unelevated(join_ws(dir, L"LightAPM.exe"));
+        if (!ok && g_opt.launch_after_install)
+            MessageBoxW(nullptr, status.c_str(), L"LightAPM Setup", MB_ICONERROR | MB_OK);
         return ok ? 0 : 1;
     }
 

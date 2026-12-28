@@ -8,6 +8,7 @@
 #include "format.h"
 #include "fps_ring.h"
 #include "input_filter.h"
+#include "release.h"
 #include "sensors.h"
 #include "session.h"
 #include "settings.h"
@@ -906,6 +907,53 @@ static void test_dev_identity()
     CHECK(!apm_path_is_dev_executable(L""));
 }
 
+static void test_release_update_logic()
+{
+    AppVersion v;
+    CHECK(parse_version(L"v1.11.0", v) && v.major == 1 && v.minor == 11 && v.patch == 0);
+    CHECK(parse_version(L" 2.0 ", v) && v.major == 2 && v.minor == 0 && v.patch == 0);
+    CHECK(!parse_version(L"", v));
+    CHECK(!parse_version(L"abc", v));
+    CHECK(compare_versions(AppVersion{ 1, 11, 0 }, AppVersion{ 1, 10, 4 }) > 0);
+    CHECK(compare_versions(AppVersion{ 1, 11, 0 }, AppVersion{ 1, 11, 0 }) == 0);
+    CHECK(release_is_newer(AppVersion{ 1, 12, 0 }, AppVersion{ 1, 11, 0 }));
+    CHECK(!release_is_newer(AppVersion{ 1, 10, 4 }, AppVersion{ 1, 11, 0 }));
+    CHECK(format_version(AppVersion{ 1, 11, 0 }) == L"1.11.0");
+
+    const std::string json =
+        "{\"tag_name\":\"v1.12.0\",\"assets\":["
+        "{\"name\":\"LightAPM-v1.12.0-win64.zip\",\"browser_download_url\":"
+        "\"https://github.com/LightSuite/LightAPM/releases/download/v1.12.0/LightAPM-v1.12.0-win64.zip\","
+        "\"size\":1234},"
+        "{\"name\":\"LightAPM-v1.12.0-Setup-win64.exe.sha256\",\"browser_download_url\":"
+        "\"https://github.com/LightSuite/LightAPM/releases/download/v1.12.0/LightAPM-v1.12.0-Setup-win64.exe.sha256\"},"
+        "{\"name\":\"LightAPM-v1.12.0-Setup-win64.exe\",\"browser_download_url\":"
+        "\"https://github.com/LightSuite/LightAPM/releases/download/v1.12.0/LightAPM-v1.12.0-Setup-win64.exe\","
+        "\"size\":4321}]}";
+    const ReleaseInfo release = parse_release_json(json);
+    CHECK(release.valid && release.tag == L"v1.12.0" && release.version.minor == 12);
+    CHECK(release.assets.size() == 3);
+    const ReleaseAsset* asset = pick_install_asset(release);
+    CHECK(asset != nullptr && asset->name == L"LightAPM-v1.12.0-Setup-win64.exe");
+    CHECK(asset && asset->url.find(L"Setup-win64.exe") != std::wstring::npos);
+    CHECK(pick_install_asset(ReleaseInfo{}) == nullptr);
+
+    const std::string zip_only =
+        "{\"tag_name\":\"v1.12.1\",\"assets\":[{\"name\":\"LightAPM-v1.12.1-win64.zip\","
+        "\"browser_download_url\":\"https://github.com/LightSuite/LightAPM/releases/download/v1.12.1/x.zip\"}]}";
+    const ReleaseInfo zip_release = parse_release_json(zip_only);
+    const ReleaseAsset* zip_asset = pick_install_asset(zip_release);
+    CHECK(zip_asset != nullptr && is_zip_asset(zip_asset->name));
+
+    std::string digest;
+    CHECK(parse_sha256_sidecar(
+        std::string(64, 'A') + "  LightAPM-v1.12.0-Setup-win64.exe\r\n", digest));
+    CHECK(digest == std::string(64, 'a'));
+    CHECK(!parse_sha256_sidecar("not-a-digest", digest));
+    CHECK(!parse_sha256_sidecar(std::string(63, '0'), digest));
+    CHECK(!parse_release_json("{\"tag_name\":").valid);
+}
+
 int main()
 {
     test_engine_empty_state();
@@ -929,6 +977,7 @@ int main()
     test_app_name_helpers();
     test_records_summary();
     test_fps_stamp_ring();
+    test_release_update_logic();
     test_dev_identity();
     if (g_failures == 0) {
         std::printf("TEST_OK %d checks\n", g_checks);

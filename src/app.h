@@ -1,8 +1,10 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -25,6 +27,39 @@
 #include "util.h"
 
 constexpr UINT_PTR kTrayClickTimerId = 2;
+constexpr UINT kAppUpdateMessage = WM_APP + 0x51;
+
+enum class UpdatePhase {
+    Idle,
+    Checking,
+    UpToDate,
+    Available,
+    Downloading,
+    Verifying,
+    ReadyToInstall,
+    Installing,
+    Error,
+};
+
+struct UpdateUiState {
+    UpdatePhase phase = UpdatePhase::Idle;
+    std::wstring status;
+    std::wstring available_version;
+    int progress = -1; // 0..100 while downloading, -1 otherwise
+    bool error = false;
+};
+
+struct UpdateWorkerEvent {
+    UpdatePhase phase = UpdatePhase::Idle;
+    std::wstring status;
+    std::wstring available_version;
+    std::wstring asset_name;
+    std::wstring asset_url;
+    std::wstring install_path;
+    int progress = -1;
+    bool error = false;
+    bool quit_after = false;
+};
 
 enum HotkeyId {
     HOTKEY_TOGGLE_OVERLAY = 1,
@@ -83,6 +118,15 @@ public:
     const HardwareReading& hardware() const { return hardware_; }
     bool startup_enabled_live() const;
     void save_settings_now();
+    const UpdateUiState& update_state() const { return update_state_; }
+    bool update_busy() const;
+    bool update_can_install() const;
+    const std::wstring& sensor_status_text() const { return sensor_status_text_; }
+    const std::wstring& sensor_action_label() const { return sensor_action_label_; }
+    int sensor_status_kind() const { return sensor_status_kind_; }
+    bool sensor_action_enabled() const { return sensor_action_enabled_; }
+    // UI-thread entry point for worker notifications (WM_APP update message).
+    void on_update_message(LPARAM lparam);
 
     // User actions.
     void reset_session();
@@ -99,6 +143,8 @@ public:
     void move_overlay_item_to(int from_index, int to_index);
     void reset_overlay_layout();
     void install_cpu_sensor_driver();
+    void check_for_updates();
+    void install_update();
     void set_startup(bool enabled);
     void set_overlay_opacity(int percent, bool save);
     void set_overlay_scale(int percent, bool save);
@@ -127,6 +173,13 @@ private:
     void reset_session_temp_stats();
     void accumulate_session_temps();
     void note_app_actions(const std::string& app, int actions);
+    void refresh_sensor_status();
+    void stop_update_worker();
+    void post_update_event(UpdateWorkerEvent* event);
+    void run_update_check_worker();
+    void run_update_install_worker(std::wstring asset_name, std::wstring asset_url);
+    void start_verified_install(const std::wstring& path, const std::wstring& asset_name);
+    void handoff_to_elevated_task(const char* marker_mode, bool& started);
     void update_tooltip(bool force);
     void show_tray_menu();
     void show_quick_panel();
@@ -164,6 +217,16 @@ private:
     bool takeover_ = false; // --takeover: elevated relaunch replacing an unelevated instance
     bool link_ok_ = false; // LightLink bus initialized (suite may read hardware state any time)
     bool elevated_ = false;
+    UpdateUiState update_state_;
+    std::wstring update_asset_name_;
+    std::wstring update_asset_url_;
+    std::atomic<bool> update_cancel_{ false };
+    std::thread update_worker_;
+    std::wstring sensor_status_text_;
+    std::wstring sensor_action_label_;
+    int sensor_status_kind_ = 2;
+    bool sensor_action_enabled_ = false;
+    uint64_t sensor_status_tick_ms_ = 0;
     bool session_active_ = false;
     int64_t session_now_ms_ = 0;
     int64_t last_tick_wall_ms_ = 0;

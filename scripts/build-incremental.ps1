@@ -16,7 +16,22 @@ New-Item -ItemType Directory -Force -Path $objDir | Out-Null
 $cxxflags = @('-std=c++17','-O2','-Wall','-Wextra','-DUNICODE','-D_UNICODE',
     '-D_WIN32_WINNT=0x0A00','-DWINVER=0x0A00','-Isrc','-Isrc/core','-Isrc/platform','-Isrc/ui')
 $appLibs = @('-lgdiplus','-ldwrite','-lgdi32','-luser32','-lshell32','-ladvapi32',
-    '-lole32','-loleaut32','-luuid','-lpdh','-ldxgi')
+    '-lole32','-loleaut32','-luuid','-lpdh','-ldxgi','-lwinhttp','-lbcrypt')
+
+function Assert-NoDynamicRuntimeDlls([string]$exe) {
+    $out = & objdump -p $exe 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "objdump failed for $exe" }
+    $bad = @()
+    foreach ($line in $out) {
+        if ($line -match '^\s*DLL Name:\s*(.+)$') {
+            $name = $Matches[1].Trim()
+            if ($name -match '^(libwinpthread|libgcc_s|libstdc\+\+)') { $bad += $name }
+        }
+    }
+    if ($bad.Count -gt 0) {
+        throw "dynamic MinGW runtime import in $exe`: $($bad -join ', ') (link with -static)"
+    }
+}
 
 function Get-ObjPath([string]$src) {
     $rel = $src.Replace($Root + '\', '')
@@ -119,9 +134,10 @@ $appInputs = @($mainObjs) + @($coreObjs) + @($platformObjs) + @($uiObjs) + @($re
 if (Test-NeedsLink $appExe $appInputs) {
     Write-Host '  LINK build\LightAPM.exe'
     $linkArgs = @($appInputs) + @('-o', $appExe)
-    & g++ @cxxflags '-municode' '-mwindows' '-specs=scripts\no-default-manifest.specs' `
-        '-static-libgcc' '-static-libstdc++' @linkArgs @appLibs
+    & g++ @cxxflags '-municode' '-mwindows' '-static' '-specs=scripts\no-default-manifest.specs' `
+        @linkArgs @appLibs
     if ($LASTEXITCODE -ne 0) { throw 'app link failed' }
+    Assert-NoDynamicRuntimeDlls $appExe
 } else {
     Write-Host 'app up to date'
 }
@@ -146,8 +162,9 @@ $testInputs = @($testObjs) + @($coreObjs) + @($utilObj)
 if (Test-NeedsLink $testExe $testInputs) {
     Write-Host '  LINK build\LightAPM-tests.exe'
     $linkArgs = @($testInputs) + @('-o', $testExe)
-    & g++ @cxxflags @linkArgs @('-lshell32', '-lole32')
+    & g++ @cxxflags '-static' @linkArgs @('-lshell32', '-lole32')
     if ($LASTEXITCODE -ne 0) { throw 'tests link failed' }
+    Assert-NoDynamicRuntimeDlls $testExe
 }
 & $testExe
 if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
@@ -164,8 +181,9 @@ $renderInputs = @($renderObjs) + @($mainObjs | Where-Object { $_ -notmatch 'src_
 if (Test-NeedsLink $renderExe $renderInputs) {
     Write-Host '  LINK build\test_render.exe'
     $linkArgs = @($renderInputs) + @('-o', $renderExe)
-    & g++ @cxxflags @linkArgs @appLibs
+    & g++ @cxxflags '-static' @linkArgs @appLibs
     if ($LASTEXITCODE -ne 0) { throw 'render link failed' }
+    Assert-NoDynamicRuntimeDlls $renderExe
 }
 
 # ---- Setup ----
@@ -189,9 +207,10 @@ $setupInputs = @($setupObjs) + @($setupUiObjs) + @($setupRes)
 if (Test-NeedsLink $setupExe $setupInputs) {
     Write-Host '  LINK build\LightAPM-Setup.exe'
     $linkArgs = @($setupInputs) + @('-o', $setupExe)
-    & g++ @cxxflags '-municode' '-mwindows' '-specs=scripts\no-default-manifest.specs' `
-        '-static-libgcc' '-static-libstdc++' @linkArgs @('-lgdiplus', '-ldwrite', '-lgdi32', '-luser32', '-lshell32', '-ladvapi32', '-lole32', '-luuid')
+    & g++ @cxxflags '-municode' '-mwindows' '-static' '-specs=scripts\no-default-manifest.specs' `
+        @linkArgs @('-lgdiplus', '-ldwrite', '-lgdi32', '-luser32', '-lshell32', '-ladvapi32', '-lole32', '-loleaut32', '-luuid')
     if ($LASTEXITCODE -ne 0) { throw 'setup link failed' }
+    Assert-NoDynamicRuntimeDlls $setupExe
 }
 
 Write-Host 'BUILD_OK'

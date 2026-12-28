@@ -306,9 +306,9 @@ bool run_installer(const std::wstring& path, bool elevate, std::wstring* error)
     return ok;
 }
 
-bool install_driver_impl(bool allow_elevate, std::wstring* error)
+bool install_driver_impl(bool allow_elevate, bool force, std::wstring* error)
 {
-    if (pawnio_driver_ready())
+    if (pawnio_driver_ready() && !force)
         return true;
     if (!pawnio_cpu_supported()) {
         if (error)
@@ -371,7 +371,14 @@ bool pawnio_install_driver(std::wstring* error_out)
 {
     if (apm_dev_mode())
         return false;
-    return install_driver_impl(true, error_out);
+    return install_driver_impl(true, false, error_out);
+}
+
+bool pawnio_repair_driver(std::wstring* error_out)
+{
+    if (apm_dev_mode())
+        return false;
+    return install_driver_impl(true, true, error_out);
 }
 
 bool pawnio_ensure_driver()
@@ -382,7 +389,7 @@ bool pawnio_ensure_driver()
         return true;
     if (!pawnio_cpu_supported() || !process_is_elevated())
         return false;
-    if (!install_driver_impl(false, nullptr))
+    if (!install_driver_impl(false, false, nullptr))
         return false;
     return pawnio_driver_ready();
 }

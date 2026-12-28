@@ -55,6 +55,10 @@ bool pawnio_device_openable();
 // when needed). Returns true once the driver is ready.
 bool pawnio_install_driver(std::wstring* error_out);
 
+// Re-runs the embedded installer even when a 2.x driver registration is
+// present (repairs a missing/unopenable device). Elevates via UAC if needed.
+bool pawnio_repair_driver(std::wstring* error_out);
+
 // Called at elevated startup: installs PawnIO silently only when the driver is
 // missing/outdated, the CPU is supported and the process is already elevated.
 bool pawnio_ensure_driver();

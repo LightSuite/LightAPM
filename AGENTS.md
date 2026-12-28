@@ -30,6 +30,13 @@ Read `docs/agents/memory.md` first and update it at task close.
   permission. `scripts\release-local.ps1` kills LightAPM processes and packages `dist\`;
   local release/install/relaunch is part of the global delivery rule; full GitHub release/
   tag/push requires explicit approval.
+- Iteration budget: compile with `scripts\build.bat skip-tests`; after one coherent edit
+  batch render ONE affected screen (`build\test_render.exe --render build\qa\renders <screen>`,
+  never `all`) and inspect the PNG; run at most ONE targeted `--flows ... <flow>`. Read only
+  summary/FAIL lines (`UX_DONE`/`UX_ALL_DONE`/FAIL); do not rerun full matrices or flows
+  without a code change; final `release-local` once. Keep paint and hit-test on shared
+  geometry constants, size buttons from measured text + padding, and match LightAPO Settings
+  style; no extra icons or ad-hoc styles.
 
 ## DEV sandbox and safety
 

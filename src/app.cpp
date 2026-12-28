@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <string>
 
 #define WIN32_LEAN_AND_MEAN
@@ -10,13 +11,17 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 
+#include "app_version.h"
 #include "fps_monitor.h"
 #include "fps_task.h"
 #include "format.h"
 #include "lightlink.h"
 #include "pawnio_sensor.h"
+#include "release.h"
 #include "session.h"
+#include "updater.h"
 #include "util.h"
 
 namespace {
@@ -182,6 +187,51 @@ static std::string read_takeover_marker(const std::wstring& path)
     return ok ? std::string(buffer, read) : std::string{};
 }
 
+// Verified update asset (name + local path) handed to the elevated takeover
+// instance so it can start the installer with its elevated token (no UAC).
+static bool write_pending_update(const std::wstring& path, const std::wstring& asset_name,
+                                 const std::wstring& file_path)
+{
+    const std::wstring content = asset_name + L"\n" + file_path;
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    DWORD written = 0;
+    const DWORD bytes = static_cast<DWORD>(content.size() * sizeof(wchar_t));
+    const BOOL ok = WriteFile(file, content.data(), bytes, &written, nullptr) && written == bytes;
+    CloseHandle(file);
+    return ok;
+}
+
+static bool read_pending_update(const std::wstring& path, std::wstring& asset_name,
+                                std::wstring& file_path)
+{
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file, &size) || size.QuadPart <= 0 || size.QuadPart > 32768 ||
+        (size.QuadPart % sizeof(wchar_t)) != 0) {
+        CloseHandle(file);
+        return false;
+    }
+    std::wstring content(static_cast<size_t>(size.QuadPart / sizeof(wchar_t)), L'\0');
+    DWORD read = 0;
+    const BOOL ok = ReadFile(file, &content[0], static_cast<DWORD>(size.QuadPart), &read, nullptr) &&
+                    read == size.QuadPart;
+    CloseHandle(file);
+    if (!ok)
+        return false;
+    const size_t split = content.find(L'\n');
+    if (split == std::wstring::npos || split == 0 || split + 1 >= content.size())
+        return false;
+    asset_name = content.substr(0, split);
+    file_path = content.substr(split + 1);
+    return !asset_name.empty() && !file_path.empty();
+}
+
 App::~App()
 {
     shutdown();
@@ -204,6 +254,11 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
         // A --takeover instance inherits the minimized/silent intent its
         // unelevated predecessor handed off through the scheduled task.
         const std::wstring marker = storage_.data_dir + L"\\takeover_mode.txt";
+        const std::wstring pending_path = storage_.data_dir + L"\\pending_update.txt";
+        bool repair_requested = false;
+        bool update_handoff = false;
+        std::wstring pending_asset;
+        std::wstring pending_file;
         if (takeover_) {
             const std::string mode = read_takeover_marker(marker);
             if (mode == "silent") {
@@ -211,9 +266,26 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
                 start_minimized_ = true;
             } else if (mode == "minimized") {
                 start_minimized_ = true;
+            } else if (mode == "repair") {
+                repair_requested = true;
+            } else if (mode == "update") {
+                update_handoff = read_pending_update(pending_path, pending_asset, pending_file);
             }
         }
         DeleteFileW(marker.c_str());
+        DeleteFileW(pending_path.c_str());
+        if (update_handoff) {
+            const UpdateLaunchResult launch =
+                updater_start_setup(pending_file, GetCurrentProcessId(), !elevated_);
+            if (launch.ok) {
+                finalized_ = true;
+                return false;
+            }
+        }
+        if (repair_requested) {
+            std::wstring error;
+            pawnio_repair_driver(&error);
+        }
     }
     settings_clamp(settings_);
     if (apm_dev_mode())
@@ -269,6 +341,7 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
 
     overlay_.create(this, instance_);
     pawnio_ensure_driver();
+    refresh_sensor_status();
     hardware_ = HardwareReading{};
     hardware_monitor_start();
 
@@ -356,6 +429,7 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
 
 void App::shutdown()
 {
+    stop_update_worker();
     hardware_monitor_stop();
     hardware_ = HardwareReading{};
     fps_monitor_stop();
@@ -397,6 +471,7 @@ void App::request_quit()
 {
     if (quitting_)
         return;
+    stop_update_worker();
     hardware_monitor_stop();
     hardware_ = HardwareReading{};
     fps_monitor_stop();
@@ -835,6 +910,9 @@ void App::tick()
 void App::on_timer()
 {
     tick();
+    if (main_window_.is_visible() &&
+        GetTickCount64() - sensor_status_tick_ms_ >= 1000)
+        refresh_sensor_status();
 }
 
 void App::reset_session()
@@ -959,6 +1037,65 @@ void App::reset_overlay_layout()
     main_window_.refresh();
 }
 
+void App::handoff_to_elevated_task(const char* marker_mode, bool& started)
+{
+    started = false;
+    if (apm_dev_mode() || elevated_ || !storage_ok_ || !fps_task_matches_current_exe())
+        return;
+    const std::wstring marker = storage_.data_dir + L"\\takeover_mode.txt";
+    write_takeover_marker(marker, marker_mode);
+    AllowSetForegroundWindow(ASFW_ANY);
+    if (fps_task_run()) {
+        started = true;
+        request_quit();
+        return;
+    }
+    DeleteFileW(marker.c_str());
+}
+
+void App::refresh_sensor_status()
+{
+    sensor_status_tick_ms_ = GetTickCount64();
+    sensor_action_label_.clear();
+    sensor_action_enabled_ = false;
+    if (apm_dev_mode()) {
+        sensor_status_text_ = L"DEV build (sensor disabled)";
+        sensor_status_kind_ = 1;
+        return;
+    }
+    if (!pawnio_cpu_supported()) {
+        sensor_status_text_ = L"CPU sensor unsupported";
+        sensor_status_kind_ = 0;
+        return;
+    }
+    const bool ready = pawnio_driver_ready();
+    const bool openable = ready && pawnio_device_openable();
+    if (!ready) {
+        sensor_status_text_ = L"Not installed";
+        sensor_status_kind_ = 1;
+        sensor_action_label_ = L"Install";
+        sensor_action_enabled_ = true;
+    } else if (openable) {
+        sensor_status_text_ = L"Ready (driver + device)";
+        sensor_status_kind_ = 2;
+    } else if (elevated_) {
+        sensor_status_text_ = L"Device unavailable";
+        sensor_status_kind_ = 1;
+        sensor_action_label_ = L"Repair";
+        sensor_action_enabled_ = true;
+    } else if (fps_task_matches_current_exe()) {
+        sensor_status_text_ = L"Installed - admin handoff ready";
+        sensor_status_kind_ = 1;
+        sensor_action_label_ = L"Repair";
+        sensor_action_enabled_ = true;
+    } else {
+        sensor_status_text_ = L"Installed - admin required";
+        sensor_status_kind_ = 1;
+        sensor_action_label_ = L"Repair";
+        sensor_action_enabled_ = true;
+    }
+}
+
 void App::install_cpu_sensor_driver()
 {
     if (apm_dev_mode())
@@ -970,22 +1107,403 @@ void App::install_cpu_sensor_driver()
                     L"LightAPM - CPU sensor", MB_ICONINFORMATION | MB_OK);
         return;
     }
-    if (pawnio_driver_ready()) {
+    if (elevated_) {
+        if (pawnio_driver_ready() && pawnio_device_openable()) {
+            refresh_sensor_status();
+            if (main_window_.hwnd())
+                main_window_.invalidate_all();
+            return;
+        }
+        std::wstring error;
+        const bool ok = pawnio_driver_ready() ? pawnio_repair_driver(&error)
+                                              : pawnio_install_driver(&error);
+        if (ok) {
+            MessageBoxW(main_window_.hwnd(),
+                        L"The PawnIO CPU sensor driver is ready. CPU temperature will appear "
+                        L"in a few seconds.",
+                        L"LightAPM - CPU sensor", MB_ICONINFORMATION | MB_OK);
+        } else {
+            const std::wstring message =
+                error.empty() ? L"PawnIO could not be installed." : error;
+            MessageBoxW(main_window_.hwnd(), message.c_str(), L"LightAPM - CPU sensor",
+                        MB_ICONWARNING | MB_OK);
+        }
+        refresh_sensor_status();
+        if (main_window_.hwnd())
+            main_window_.invalidate_all();
         return;
     }
-    std::wstring error;
-    if (pawnio_install_driver(&error)) {
-        MessageBoxW(main_window_.hwnd(),
-                    L"The PawnIO CPU sensor driver was installed. CPU temperature will appear "
-                    L"in a few seconds.",
-                    L"LightAPM - CPU sensor", MB_ICONINFORMATION | MB_OK);
-    } else {
-        const std::wstring message =
-            error.empty() ? L"PawnIO could not be installed." : error;
-        MessageBoxW(main_window_.hwnd(), message.c_str(), L"LightAPM - CPU sensor",
-                    MB_ICONWARNING | MB_OK);
+    // Unelevated: reuse the signed elevated task when it points at this exe
+    // (one-time setup grant, no repeated UAC); only fall back to UAC when the
+    // task is missing.
+    bool started = false;
+    const bool needs_repair = pawnio_driver_ready() && !pawnio_device_openable();
+    handoff_to_elevated_task(needs_repair ? "repair" : "", started);
+    if (started)
+        return;
+    DWORD error = 0;
+    if (relaunch_as_admin(start_minimized_, silent_, &error)) {
+        request_quit();
+        return;
     }
-    refresh_ui();
+    if (error != ERROR_CANCELLED) {
+        const std::wstring message =
+            L"LightAPM could not relaunch as administrator to install the CPU sensor driver "
+            L"(Windows error " + std::to_wstring(error) + L").";
+        MessageBoxW(main_window_.hwnd(), message.c_str(), L"LightAPM - CPU sensor",
+                    MB_ICONERROR | MB_OK);
+    }
+}
+
+bool App::update_busy() const
+{
+    switch (update_state_.phase) {
+    case UpdatePhase::Checking:
+    case UpdatePhase::Downloading:
+    case UpdatePhase::Verifying:
+    case UpdatePhase::ReadyToInstall:
+    case UpdatePhase::Installing:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool App::update_can_install() const
+{
+    const UpdatePhase phase = update_state_.phase;
+    return !update_busy() && !update_asset_name_.empty() && !update_asset_url_.empty() &&
+           (phase == UpdatePhase::Available || phase == UpdatePhase::Error);
+}
+
+void App::stop_update_worker()
+{
+    update_cancel_.store(true);
+    if (update_worker_.joinable())
+        update_worker_.join();
+}
+
+void App::post_update_event(UpdateWorkerEvent* event)
+{
+    if (!event)
+        return;
+    HWND hwnd = main_window_.hwnd();
+    if (!hwnd || !PostMessageW(hwnd, kAppUpdateMessage, 0, reinterpret_cast<LPARAM>(event)))
+        delete event;
+}
+
+void App::check_for_updates()
+{
+    if (update_busy())
+        return;
+    stop_update_worker();
+    update_asset_name_.clear();
+    update_asset_url_.clear();
+    update_state_ = UpdateUiState{};
+    update_state_.phase = UpdatePhase::Checking;
+    update_state_.status = L"Checking for updates...";
+    if (main_window_.hwnd())
+        main_window_.invalidate_all();
+    if (apm_dev_mode()) {
+        update_state_.phase = UpdatePhase::Error;
+        update_state_.error = false;
+        update_state_.status = L"Disabled in DEV build";
+        if (main_window_.hwnd())
+            main_window_.invalidate_all();
+        return;
+    }
+    update_cancel_.store(false);
+    update_worker_ = std::thread([this]() { run_update_check_worker(); });
+}
+
+void App::run_update_check_worker()
+{
+    std::string raw;
+    std::wstring error;
+    auto* event = new UpdateWorkerEvent();
+    if (!updater_fetch_latest_release_json(raw, error)) {
+        event->phase = UpdatePhase::Error;
+        event->error = true;
+        event->status = error.empty() ? L"Could not check for updates."
+                                      : L"Check failed: " + error;
+        post_update_event(event);
+        return;
+    }
+    const ReleaseInfo release = parse_release_json(raw);
+    if (!release.valid) {
+        event->phase = UpdatePhase::Error;
+        event->error = true;
+        event->status = L"Invalid release data.";
+        post_update_event(event);
+        return;
+    }
+    const AppVersion current{ LIGHTAPM_VERSION_MAJOR, LIGHTAPM_VERSION_MINOR,
+                              LIGHTAPM_VERSION_PATCH };
+    if (!release_is_newer(release.version, current)) {
+        event->phase = UpdatePhase::UpToDate;
+        event->status = L"Up to date (" LIGHTAPM_VERSION_WIDE L")";
+        post_update_event(event);
+        return;
+    }
+    const ReleaseAsset* asset = pick_install_asset(release);
+    if (!asset) {
+        event->phase = UpdatePhase::Error;
+        event->error = true;
+        event->status = L"No installer asset in the latest release.";
+        post_update_event(event);
+        return;
+    }
+    event->phase = UpdatePhase::Available;
+    event->available_version = format_version(release.version);
+    event->status = event->available_version + L" available";
+    event->asset_name = asset->name;
+    event->asset_url = asset->url;
+    post_update_event(event);
+}
+
+void App::install_update()
+{
+    if (!update_can_install())
+        return;
+    const std::wstring asset_name = update_asset_name_;
+    const std::wstring asset_url = update_asset_url_;
+    stop_update_worker();
+    update_state_.phase = UpdatePhase::Downloading;
+    update_state_.progress = 0;
+    update_state_.error = false;
+    update_state_.status = L"Downloading update...";
+    if (main_window_.hwnd())
+        main_window_.invalidate_all();
+    if (apm_dev_mode()) {
+        update_state_.phase = UpdatePhase::Error;
+        update_state_.error = false;
+        update_state_.status = L"Disabled in DEV build";
+        if (main_window_.hwnd())
+            main_window_.invalidate_all();
+        return;
+    }
+    update_cancel_.store(false);
+    update_worker_ = std::thread([this, asset_name, asset_url]() {
+        run_update_install_worker(asset_name, asset_url);
+    });
+}
+
+void App::run_update_install_worker(std::wstring asset_name, std::wstring asset_url)
+{
+    auto fail = [&](const std::wstring& message, bool remove_file,
+                    const std::wstring& path) {
+        if (remove_file && !path.empty()) {
+            SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+            DeleteFileW(path.c_str());
+        }
+        auto* event = new UpdateWorkerEvent();
+        event->phase = UpdatePhase::Error;
+        event->error = true;
+        event->status = message;
+        post_update_event(event);
+    };
+    const size_t slash = asset_name.find_last_of(L"\\/");
+    const std::wstring file_name = slash == std::wstring::npos ? asset_name : asset_name.substr(slash + 1);
+    if (file_name.empty() || file_name.find(L"..") != std::wstring::npos || asset_url.empty()) {
+        fail(L"Invalid update asset.", false, std::wstring());
+        return;
+    }
+    const std::wstring downloads = updater_downloads_dir();
+    if (downloads.empty()) {
+        fail(L"Could not resolve the download folder.", false, std::wstring());
+        return;
+    }
+    const int mk = SHCreateDirectoryExW(nullptr, downloads.c_str(), nullptr);
+    if (mk != ERROR_SUCCESS && mk != ERROR_ALREADY_EXISTS && mk != ERROR_FILE_EXISTS) {
+        fail(L"Could not create the download folder.", false, std::wstring());
+        return;
+    }
+    const std::wstring path = downloads + L"\\" + file_name;
+    DeleteFileW(path.c_str());
+
+    UpdateCallbacks callbacks;
+    callbacks.canceled = [this]() { return update_cancel_.load(); };
+    callbacks.progress = [this](const std::wstring&, int percent) {
+        auto* event = new UpdateWorkerEvent();
+        event->phase = UpdatePhase::Downloading;
+        event->progress = percent;
+        event->status = L"Downloading update...";
+        post_update_event(event);
+    };
+    std::wstring error;
+    bool was_canceled = false;
+    if (!updater_http_download_file(asset_url, path, callbacks, error, was_canceled)) {
+        if (was_canceled || update_cancel_.load()) {
+            DeleteFileW(path.c_str());
+            auto* event = new UpdateWorkerEvent();
+            event->phase = UpdatePhase::Error;
+            event->error = false;
+            event->status = L"Update cancelled.";
+                post_update_event(event);
+            return;
+        }
+        fail(error.empty() ? L"Download failed." : L"Download failed: " + error, true, path);
+        return;
+    }
+
+    {
+        auto* event = new UpdateWorkerEvent();
+        event->phase = UpdatePhase::Verifying;
+        event->progress = -1;
+        event->status = L"Verifying SHA-256...";
+        post_update_event(event);
+    }
+    if (update_cancel_.load()) {
+        DeleteFileW(path.c_str());
+        auto* event = new UpdateWorkerEvent();
+        event->phase = UpdatePhase::Error;
+        event->error = false;
+        event->status = L"Update cancelled.";
+        post_update_event(event);
+        return;
+    }
+    std::string sidecar;
+    std::wstring sidecar_error;
+    std::string expected;
+    if (!updater_http_get_text(asset_url + L".sha256", sidecar, sidecar_error) ||
+        !parse_sha256_sidecar(sidecar, expected)) {
+        fail(L"Could not verify the download (SHA-256 sidecar missing or invalid).", true, path);
+        return;
+    }
+    std::string actual;
+    std::wstring hash_error;
+    if (!updater_sha256_file(path, actual, hash_error)) {
+        fail(hash_error.empty() ? L"Could not hash the download." : hash_error, true, path);
+        return;
+    }
+    if (_stricmp(actual.c_str(), expected.c_str()) != 0) {
+        fail(L"The download is corrupt (SHA-256 mismatch).", true, path);
+        return;
+    }
+    const bool is_zip = asset_name.size() > 4 &&
+                        _wcsicmp(asset_name.c_str() + asset_name.size() - 4, L".zip") == 0;
+    if (!is_zip) {
+        auto* event = new UpdateWorkerEvent();
+        event->phase = UpdatePhase::ReadyToInstall;
+        event->progress = -1;
+        event->status = L"Starting installer...";
+        event->asset_name = asset_name;
+        event->install_path = path;
+        post_update_event(event);
+        return;
+    }
+    const UpdateLaunchResult launch = updater_install_portable_zip(path, asset_name);
+    if (!launch.ok) {
+        fail(launch.message.empty() ? L"The update could not be installed." : launch.message,
+             false, path);
+        return;
+    }
+    auto* event = new UpdateWorkerEvent();
+    event->phase = UpdatePhase::Installing;
+    event->progress = -1;
+    event->status = launch.message.empty() ? L"Installing update..." : launch.message;
+    event->quit_after = launch.quit_after;
+    post_update_event(event);
+}
+
+void App::start_verified_install(const std::wstring& path, const std::wstring& asset_name)
+{
+    auto set_error = [&](const std::wstring& message) {
+        update_state_.phase = UpdatePhase::Error;
+        update_state_.error = true;
+        update_state_.progress = -1;
+        update_state_.status = message.empty() ? L"The installer could not be started." : message;
+        if (main_window_.hwnd())
+            main_window_.invalidate_all();
+    };
+    if (apm_dev_mode()) {
+        set_error(L"Disabled in DEV build");
+        return;
+    }
+    UpdateLaunchResult launch;
+    if (elevated_) {
+        // Already elevated (takeover task): inherit our token, no UAC.
+        launch = updater_start_setup(path, GetCurrentProcessId(), false);
+    } else if (storage_ok_ && fps_task_matches_current_exe()) {
+        // Installed app with the elevated task: hand the verified installer
+        // to the elevated takeover instance so setup runs without UAC.
+        const std::wstring pending = storage_.data_dir + L"\\pending_update.txt";
+        const std::wstring marker = storage_.data_dir + L"\\takeover_mode.txt";
+        if (write_pending_update(pending, asset_name, path) &&
+            write_takeover_marker(marker, "update")) {
+            AllowSetForegroundWindow(ASFW_ANY);
+            if (fps_task_run()) {
+                update_state_.phase = UpdatePhase::Installing;
+                update_state_.progress = -1;
+                update_state_.error = false;
+                update_state_.status = L"Installing update...";
+                if (main_window_.hwnd())
+                    main_window_.invalidate_all();
+                request_quit();
+                return;
+            }
+            DeleteFileW(pending.c_str());
+            DeleteFileW(marker.c_str());
+        }
+        // Fall back to a single UAC prompt only when the task handoff failed.
+        launch = updater_start_setup(path, GetCurrentProcessId(), true);
+    } else {
+        // Task missing (portable/first run): fall back to a single UAC prompt.
+        launch = updater_start_setup(path, GetCurrentProcessId(), true);
+    }
+    if (!launch.ok) {
+        set_error(launch.message);
+        return;
+    }
+    update_state_.phase = UpdatePhase::Installing;
+    update_state_.progress = -1;
+    update_state_.error = false;
+    update_state_.status = launch.message.empty() ? L"Installing update..." : launch.message;
+    if (main_window_.hwnd())
+        main_window_.invalidate_all();
+    if (launch.quit_after)
+        request_quit();
+}
+
+void App::on_update_message(LPARAM lparam)
+{
+    std::unique_ptr<UpdateWorkerEvent> event(reinterpret_cast<UpdateWorkerEvent*>(lparam));
+    if (!event)
+        return;
+    if (event->phase == UpdatePhase::ReadyToInstall) {
+        if (!event->asset_name.empty())
+            update_asset_name_ = event->asset_name;
+        update_state_.phase = UpdatePhase::ReadyToInstall;
+        update_state_.progress = -1;
+        update_state_.error = false;
+        update_state_.status = L"Starting installer...";
+        if (main_window_.hwnd())
+            main_window_.invalidate_all();
+        start_verified_install(event->install_path, event->asset_name);
+        return;
+    }
+    update_state_.phase = event->phase;
+    update_state_.progress = event->progress;
+    update_state_.error = event->error;
+    if (!event->available_version.empty())
+        update_state_.available_version = event->available_version;
+    if (!event->asset_name.empty())
+        update_asset_name_ = event->asset_name;
+    if (!event->asset_url.empty())
+        update_asset_url_ = event->asset_url;
+    if (event->phase == UpdatePhase::UpToDate || event->phase == UpdatePhase::Idle) {
+        update_state_.available_version.clear();
+        update_asset_name_.clear();
+        update_asset_url_.clear();
+    }
+    std::wstring status = event->status;
+    if (event->phase == UpdatePhase::Downloading && event->progress >= 0)
+        status = L"Downloading update... " + std::to_wstring(event->progress) + L"%";
+    update_state_.status = status;
+    if (main_window_.hwnd())
+        main_window_.invalidate_all();
+    if (event->quit_after)
+        request_quit();
 }
 
 void App::sync_fps_monitor_with_overlay()
@@ -1265,6 +1783,7 @@ void App::show_main()
     }
     main_window_.show();
     hardware_monitor_set_active(true);
+    refresh_sensor_status();
     refresh_ui();
 }
 

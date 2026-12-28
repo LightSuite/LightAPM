@@ -105,6 +105,13 @@ void reset_fake_app(App& app, bool dark)
     app.elevated_ = false;
     app.fps_available_ = false;
     app.fps_ = 0;
+    app.update_state_ = UpdateUiState{};
+    app.update_asset_name_.clear();
+    app.update_asset_url_.clear();
+    app.sensor_status_text_ = L"Ready (driver + device)";
+    app.sensor_action_label_.clear();
+    app.sensor_status_kind_ = 2;
+    app.sensor_action_enabled_ = false;
     app.active_row_in_history_ = false;
     app.finalized_ = true; // ~App must not tick/archive/save anything.
     // Pin startup_enabled_live() to its cache: no HKCU Run read.
@@ -216,6 +223,30 @@ bool apply_case(App& app, const wchar_t* screen, const wchar_t* name)
             app.settings_.overlay_scale = kOverlayScaleMin;
             app.settings_.session_idle_seconds = kSessionIdleSecondsMin;
             app.startup_cache_ = true;
+            return true;
+        }
+        if (wcscmp(name, L"updates") == 0 || wcscmp(name, L"updates-long") == 0) {
+            fill_active(app, false, false);
+            app.update_state_.phase = UpdatePhase::Available;
+            app.update_state_.available_version = L"1.99.0";
+            app.update_state_.status =
+                wcscmp(name, L"updates") == 0
+                    ? std::wstring(L"1.99.0 available")
+                    : std::wstring(L"1.99.0 available - a very long update status message that "
+                                   L"must ellipsize cleanly");
+            app.update_asset_name_ = L"LightAPM-v1.99.0-Setup-win64.exe";
+            app.update_asset_url_ =
+                L"https://github.com/LightSuite/LightAPM/releases/download/v1.99.0/"
+                L"LightAPM-v1.99.0-Setup-win64.exe";
+            app.sensor_status_text_ =
+                wcscmp(name, L"updates") == 0
+                    ? std::wstring(L"Not installed")
+                    : std::wstring(L"A very long CPU sensor status text that exceeds the row");
+            app.sensor_status_kind_ = 1;
+            app.sensor_action_label_ =
+                wcscmp(name, L"updates") == 0 ? std::wstring(L"Install")
+                                               : std::wstring(L"Repair");
+            app.sensor_action_enabled_ = true;
             return true;
         }
         return false;
@@ -651,6 +682,8 @@ const ScreenCase kCases[] = {
     { L"main", L"active" },
     { L"main", L"paused-extreme" },
     { L"main", L"admin" },
+    { L"main", L"updates" },
+    { L"main", L"updates-long" },
     { L"overlay", L"bar" },
     { L"overlay", L"bar-paused-unavailable" },
     { L"overlay", L"box-all" },
@@ -1490,6 +1523,59 @@ int ux_main(FlowCtx& ctx)
     main_click_rect(mw, mw.rc_admin_);
     ctx.check(!app.quitting_ && !app.elevated() && mw.hwnd() != nullptr,
               "admin-click-noop-in-dev");
+
+    // Options rows: stacked update + PawnIO actions (DEV walls keep
+    // network/install inert while exercising the real handlers and painting).
+    const int inner_right = mw.rc_options_.right - mw.s(14);
+    const bool system_rows_layout =
+        mw.hit_test(rect_center(mw.rc_update_button_)) == MainWindow::ID_UPDATE_ACTION &&
+        mw.hit_test(rect_center(mw.rc_sensor_action_)) != MainWindow::ID_SENSOR_ACTION &&
+        mw.rc_update_button_.right == inner_right &&
+        mw.rc_update_row_.bottom <= mw.rc_sensor_row_.top &&
+        mw.rc_sensor_row_.bottom < mw.rc_options_.bottom;
+    ctx.check(system_rows_layout, "system-rows-hit-map");
+    app.sensor_status_text_ = L"Not installed";
+    app.sensor_status_kind_ = 1;
+    app.sensor_action_label_ = L"Install";
+    app.sensor_action_enabled_ = true;
+    const bool sensor_hit =
+        mw.hit_test(rect_center(mw.rc_sensor_action_)) == MainWindow::ID_SENSOR_ACTION;
+    const bool update_action_hit =
+        mw.hit_test(rect_center(mw.rc_update_button_)) == MainWindow::ID_UPDATE_ACTION;
+    const bool actions_stacked =
+        mw.rc_update_button_.right == inner_right &&
+        mw.rc_sensor_action_.right == inner_right &&
+        mw.rc_update_button_.bottom <= mw.rc_sensor_action_.top;
+    main_click_rect(mw, mw.rc_sensor_action_);
+    ctx.check(sensor_hit && update_action_hit && actions_stacked && !app.quitting_,
+              "sensor-action-enabled-dev-noop");
+    main_click_rect(mw, mw.rc_update_button_);
+    ctx.check(app.update_state().status.find(L"DEV") != std::wstring::npos &&
+                  !app.update_busy(),
+              "update-check-dev-wall");
+    app.update_state_ = UpdateUiState{};
+    app.update_state_.phase = UpdatePhase::Available;
+    app.update_state_.available_version = L"1.99.0";
+    app.update_state_.status = L"1.99.0 available";
+    app.update_asset_name_ = L"LightAPM-v1.99.0-Setup-win64.exe";
+    app.update_asset_url_ = L"https://github.com/LightSuite/LightAPM/releases/download/v1.99.0/LightAPM-v1.99.0-Setup-win64.exe";
+    const bool update_can_install = app.update_can_install();
+    const bool update_install_hit =
+        mw.hit_test(rect_center(mw.rc_update_button_)) == MainWindow::ID_UPDATE_ACTION;
+    ctx.check(update_can_install && update_install_hit, "update-available-primary");
+    main_click_rect(mw, mw.rc_update_button_);
+    const bool update_dev_wall = app.update_state().status.find(L"DEV") != std::wstring::npos &&
+                                 !app.update_busy();
+    app.update_state_.phase = UpdatePhase::Downloading;
+    app.update_state_.progress = 42;
+    app.update_state_.status = L"Downloading update... 42%";
+    const bool update_busy_disabled =
+        app.update_busy() &&
+        mw.hit_test(rect_center(mw.rc_update_button_)) == MainWindow::ID_NONE &&
+        mw.hit_test(rect_center(mw.rc_sensor_action_)) == MainWindow::ID_SENSOR_ACTION;
+    ctx.check(update_can_install && update_install_hit && update_dev_wall &&
+                  update_busy_disabled,
+              "update-install-dev-wall-progress");
 
     // Right-click on the main window: no handler, no state change.
     const AppSettings before_rc = app.settings();

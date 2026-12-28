@@ -71,6 +71,76 @@ std::wstring fit_text_to_width(Canvas& canvas, const UiFont& font, const std::ws
     return canvas.text_size(font, ellipsis).cx <= max_width ? ellipsis : std::wstring();
 }
 
+// Shared card/control geometry (logical 96-DPI pixels) and checkbox style so
+// all settings rows use the same radii, heights and hover/checked colors.
+constexpr int kCardRadius = 12;
+constexpr int kControlRadius = 6;
+constexpr int kOptionRowHeight = 30;
+constexpr int kCheckBoxSize = 16;
+constexpr int kButtonPaddingX = 16;
+// Updates & devices block: two compact stacked rows (update, PawnIO), each
+// with status text on the left and its own right-aligned adaptive action.
+constexpr int kSystemBlockTop = 170;
+constexpr int kSystemRowGap = 4;
+constexpr int kSystemTextGap = 12;
+constexpr int kSystemMinStatusWidth = 140;
+constexpr int kButtonMinWidth = 64;
+constexpr const wchar_t* kUpdateButtonLabels[] = {
+    L"Check for updates", L"Checking...",     L"Download & Install", L"Downloading...",
+    L"Verifying...",      L"Installing...",   L"Retry check",
+};
+
+struct UpdateButtonView {
+    const wchar_t* label;
+    bool primary;
+};
+
+UpdateButtonView update_button_view(const App& app)
+{
+    const UpdateUiState& update = app.update_state();
+    switch (update.phase) {
+    case UpdatePhase::Checking:
+        return { L"Checking...", false };
+    case UpdatePhase::Available:
+        return { L"Download & Install", true };
+    case UpdatePhase::Downloading:
+        return { L"Downloading...", false };
+    case UpdatePhase::Verifying:
+        return { L"Verifying...", false };
+    case UpdatePhase::ReadyToInstall:
+    case UpdatePhase::Installing:
+        return { L"Installing...", false };
+    case UpdatePhase::Error:
+        if (app.update_can_install())
+            return { L"Download & Install", true };
+        return { update.error ? L"Retry check" : L"Check for updates", false };
+    default:
+        return { L"Check for updates", false };
+    }
+}
+
+void draw_checkbox(Canvas& canvas, int dpi, const Theme& theme, int left, int top, bool checked,
+                   bool hover)
+{
+    const int size = MulDiv(kCheckBoxSize, dpi, 96);
+    const COLORREF fill = checked ? theme.accent : (hover ? theme.hover : theme.control);
+    const COLORREF edge =
+        checked ? theme.accent
+                : (hover ? blend_color(theme.border, theme.text2, 0.45) : theme.border);
+    canvas.boxed(left, top, left + size, top + size, MulDiv(4, dpi, 96), fill, edge);
+    if (checked) {
+        canvas.sync_gdi();
+        const int thickness = std::max(1, MulDiv(2, dpi, 96));
+        HPEN pen = CreatePen(PS_SOLID, thickness, theme.on_accent);
+        HGDIOBJ old_pen = SelectObject(canvas.dc(), pen);
+        MoveToEx(canvas.dc(), left + size * 3 / 16, top + size * 8 / 16, nullptr);
+        LineTo(canvas.dc(), left + size * 6 / 16, top + size * 11 / 16);
+        LineTo(canvas.dc(), left + size * 12 / 16, top + size * 4 / 16);
+        SelectObject(canvas.dc(), old_pen);
+        DeleteObject(pen);
+    }
+}
+
 LONG outer_width(int dpi)
 {
     RECT rect{ 0, 0, MulDiv(MainWindow::kLogicalWidth, dpi, 96),
@@ -243,16 +313,19 @@ void MainWindow::destroy_fonts()
 
 void MainWindow::recreate_fonts()
 {
+    // Same type scale as the Light suite (LightAPO reference): body 14,
+    // small 11, section/title 14 semibold, buttons 13 semibold.
     const wchar_t* display = L"Segoe UI Variable Display";
     const wchar_t* body = L"Segoe UI Variable Text";
+    const wchar_t* small = L"Segoe UI Variable Small";
     font_big_ = make_ui_font(50, 600, display, dpi_);
     font_record_ = make_ui_font(34, 600, display, dpi_);
-    font_section_ = make_ui_font(13, 600, body, dpi_);
-    font_body_ = make_ui_font(12, 400, body, dpi_);
-    font_small_ = make_ui_font(11, 400, body, dpi_);
-    font_small_bold_ = make_ui_font(11, 600, body, dpi_);
-    font_metric_ = make_ui_font(13, 600, body, dpi_);
-    font_button_ = make_ui_font(12, 600, body, dpi_);
+    font_section_ = make_ui_font(14, 600, body, dpi_);
+    font_body_ = make_ui_font(14, 400, body, dpi_);
+    font_small_ = make_ui_font(11, 400, small, dpi_);
+    font_small_bold_ = make_ui_font(11, 600, small, dpi_);
+    font_metric_ = make_ui_font(14, 600, body, dpi_);
+    font_button_ = make_ui_font(13, 600, body, dpi_);
     font_value_ = make_ui_font(19, 600, body, dpi_);
     font_hero_stat_ = make_ui_font(26, 600, body, dpi_);
 }
@@ -304,23 +377,23 @@ void MainWindow::layout()
 
     rc_hero_ = { x0, s(12), x1, s(70) };
 
-    rc_graph_ = { x0, s(78), x1, s(290) };
+    rc_graph_ = { x0, s(78), x1, s(198) };
     rc_plot_ = { rc_graph_.left + s(44), rc_graph_.top + s(40),
                  rc_graph_.right - s(16), rc_graph_.bottom - s(14) };
 
-    rc_hardware_ = { x0, s(298), x1, s(356) };
+    rc_hardware_ = { x0, s(206), x1, s(264) };
 
     const int button_width = (x1 - x0 - button_gap * 3) / 4;
-    rc_overlay_box_ = { x0, s(364), x0 + button_width, s(396) };
-    rc_click_through_ = { rc_overlay_box_.right + button_gap, s(364),
-                          rc_overlay_box_.right + button_gap + button_width, s(396) };
-    rc_anchor_ = { rc_click_through_.right + button_gap, s(364),
-                   rc_click_through_.right + button_gap + button_width, s(396) };
-    rc_overlay_ = { rc_anchor_.right + button_gap, s(364),
-                    rc_anchor_.right + button_gap + button_width, s(396) };
+    rc_overlay_box_ = { x0, s(272), x0 + button_width, s(304) };
+    rc_click_through_ = { rc_overlay_box_.right + button_gap, s(272),
+                          rc_overlay_box_.right + button_gap + button_width, s(304) };
+    rc_anchor_ = { rc_click_through_.right + button_gap, s(272),
+                   rc_click_through_.right + button_gap + button_width, s(304) };
+    rc_overlay_ = { rc_anchor_.right + button_gap, s(272),
+                    rc_anchor_.right + button_gap + button_width, s(304) };
 
-    rc_overlay_items_ = { x0, s(404), x0 + s(332), s(668) };
-    rc_records_ = { rc_overlay_items_.right + s(10), s(404), x1, s(668) };
+    rc_overlay_items_ = { x0, s(312), x0 + s(332), s(576) };
+    rc_records_ = { rc_overlay_items_.right + s(10), s(312), x1, s(576) };
     rc_clear_ = { rc_records_.right - s(14) - s(44), rc_records_.top + s(11),
                   rc_records_.right - s(14), rc_records_.top + s(33) };
     rc_overlay_reset_ = { rc_overlay_items_.right - s(14) - s(44),
@@ -346,9 +419,10 @@ void MainWindow::layout()
         }
     }
 
-    rc_options_ = { x0, s(676), x1, s(828) };
+    rc_options_ = { x0, s(584), x1, s(828) };
     {
         const int inner_x = rc_options_.left + s(14);
+        const int inner_right = rc_options_.right - s(14);
         const int left_right = inner_x + s(292);
         const int column_width = (s(292) - s(8)) / 2;
         const int column_two_x = inner_x + column_width + s(8);
@@ -356,23 +430,56 @@ void MainWindow::layout()
             const int row = i / 2;
             const int column = i % 2;
             const int left = column == 0 ? inner_x : column_two_x;
-            const int top = rc_options_.top + s(64) + row * s(28);
-            rc_check_[i] = { left, top, left + column_width, top + s(20) };
+            const int top = rc_options_.top + s(64) + row * s(26);
+            rc_check_[i] = { left, top, left + column_width, top + s(22) };
         }
         const int sliders_x = rc_options_.right - s(14) - s(230);
         const int sliders_right = rc_options_.right - s(14);
-        rc_admin_ = { sliders_right - s(160), rc_options_.top + s(8),
-                      sliders_right, rc_options_.top + s(30) };
-        rc_idle_timeout_ = { inner_x, rc_options_.top + s(120), left_right,
-                             rc_options_.top + s(140) };
-        rc_opacity_track_ = { sliders_x, rc_options_.top + s(86),
-                              sliders_right, rc_options_.top + s(92) };
-        rc_opacity_hit_ = { sliders_x, rc_options_.top + s(58),
-                            sliders_right, rc_options_.top + s(98) };
-        rc_scale_track_ = { sliders_x, rc_options_.top + s(126),
-                            sliders_right, rc_options_.top + s(132) };
-        rc_scale_hit_ = { sliders_x, rc_options_.top + s(98),
-                          sliders_right, rc_options_.top + s(138) };
+        // Size the admin pill from the label (measured with the button font) +
+        // horizontal padding, capped to the right column so neither "Run as
+        // administrator" nor the elevated status clips.
+        const SIZE admin_size = canvas_.text_size(font_button_, L"Running as administrator");
+        const int admin_width = std::clamp(
+            static_cast<int>(admin_size.cx) + s(kButtonPaddingX * 2), s(150), s(230));
+        rc_admin_ = { inner_right - admin_width, rc_options_.top + s(6), inner_right,
+                      rc_options_.top + s(36) };
+        rc_idle_timeout_ = { inner_x, rc_options_.top + s(116), left_right,
+                             rc_options_.top + s(142) };
+        rc_opacity_track_ = { sliders_x, rc_options_.top + s(88),
+                              sliders_right, rc_options_.top + s(94) };
+        rc_opacity_hit_ = { sliders_x, rc_options_.top + s(60),
+                            sliders_right, rc_options_.top + s(100) };
+        rc_scale_track_ = { sliders_x, rc_options_.top + s(132),
+                            sliders_right, rc_options_.top + s(138) };
+        rc_scale_hit_ = { sliders_x, rc_options_.top + s(104),
+                          sliders_right, rc_options_.top + s(144) };
+        // Each action button is sized from its widest label + horizontal
+        // padding, capped so its row always keeps readable status width.
+        int update_text_width = 0;
+        for (const wchar_t* label : kUpdateButtonLabels)
+            update_text_width = std::max(
+                update_text_width,
+                static_cast<int>(canvas_.text_size(font_button_, label).cx));
+        int sensor_text_width = 0;
+        for (const wchar_t* label : { L"Install", L"Repair" })
+            sensor_text_width = std::max(
+                sensor_text_width,
+                static_cast<int>(canvas_.text_size(font_button_, label).cx));
+        if (app_ && !app_->sensor_action_label().empty())
+            sensor_text_width = std::max(
+                sensor_text_width,
+                static_cast<int>(canvas_.text_size(font_button_, app_->sensor_action_label()).cx));
+        const int padding = s(kButtonPaddingX * 2);
+        const int inner_width = inner_right - inner_x;
+        const int max_button_width =
+            std::max(s(kButtonMinWidth),
+                     inner_width - s(kSystemMinStatusWidth) - s(kSystemTextGap));
+        auto fitted_button_width = [&](int text_width) {
+            return std::clamp(text_width + padding, s(kButtonMinWidth), max_button_width);
+        };
+        update_button_width_ = fitted_button_width(update_text_width);
+        sensor_button_width_ = fitted_button_width(sensor_text_width);
+        layout_system_actions();
     }
 
     rc_history_summary_ = { x0, s(52), x1, s(142) };
@@ -391,6 +498,23 @@ void MainWindow::layout()
     const int available = rc_history_list_.bottom - s(12) - row_top;
     history_visible_rows_ =
         std::max(1, (available + history_row_gap()) / std::max(1, row_pitch));
+}
+
+void MainWindow::layout_system_actions()
+{
+    if (!app_)
+        return;
+    const int inner_x = rc_options_.left + s(14);
+    const int inner_right = rc_options_.right - s(14);
+    const int block_top = rc_options_.top + s(kSystemBlockTop);
+    const int row_h = s(kOptionRowHeight);
+    rc_update_row_ = { inner_x, block_top, inner_right, block_top + row_h };
+    rc_update_button_ = { inner_right - update_button_width_, rc_update_row_.top, inner_right,
+                          rc_update_row_.bottom };
+    const int sensor_top = rc_update_row_.bottom + s(kSystemRowGap);
+    rc_sensor_row_ = { inner_x, sensor_top, inner_right, sensor_top + row_h };
+    rc_sensor_action_ = { inner_right - sensor_button_width_, rc_sensor_row_.top,
+                          inner_right, rc_sensor_row_.bottom };
 }
 
 int MainWindow::history_max_scroll() const
@@ -519,6 +643,7 @@ void MainWindow::paint(HDC target, int width, int height)
 {
     if (!app_)
         return;
+    layout_system_actions();
     last_draw_state_ = current_draw_state();
     has_draw_state_ = true;
 
@@ -556,7 +681,7 @@ void MainWindow::paint(HDC target, int width, int height)
             edge = (hover || down) ? blend_color(theme.border, theme.text2, 0.35) : theme.border;
             text_color = theme.text;
         }
-        canvas.boxed(rect.left, rect.top, rect.right, rect.bottom, s(8), fill, edge);
+        canvas.boxed(rect.left, rect.top, rect.right, rect.bottom, s(kControlRadius), fill, edge);
         canvas.text(font_button_, label, rect, DT_CENTER, text_color);
     };
     /* Now/History navigation is temporarily hidden; the History view code is
@@ -784,26 +909,10 @@ void MainWindow::paint(HDC target, int width, int height)
             const RECT& row = rc_overlay_row_[i];
             const int toggle_id = ID_OVERLAY_TOGGLE_BASE + i;
             const bool toggle_hover = hover_id_ == toggle_id;
-            const int box = s(14);
+            const int box = s(kCheckBoxSize);
             const int box_x = row.left + s(2);
             const int box_y = row.top + (row.bottom - row.top - box) / 2;
-            const COLORREF fill =
-                enabled ? theme.accent : (toggle_hover ? theme.hover : theme.control);
-            const COLORREF edge =
-                enabled ? theme.accent
-                        : (toggle_hover ? blend_color(theme.border, theme.text2, 0.45)
-                                        : theme.border);
-            canvas.boxed(box_x, box_y, box_x + box, box_y + box, s(4), fill, edge);
-            if (enabled) {
-                canvas.sync_gdi();
-                HPEN pen = CreatePen(PS_SOLID, std::max(1, s(2)), theme.on_accent);
-                HGDIOBJ old_pen = SelectObject(canvas.dc(), pen);
-                MoveToEx(canvas.dc(), box_x + s(3), box_y + s(7), nullptr);
-                LineTo(canvas.dc(), box_x + s(6), box_y + s(10));
-                LineTo(canvas.dc(), box_x + s(11), box_y + s(4));
-                SelectObject(canvas.dc(), old_pen);
-                DeleteObject(pen);
-            }
+            draw_checkbox(canvas, dpi_, theme, box_x, box_y, enabled, toggle_hover);
             RECT number_rect{ row.left + s(22), row.top, row.left + s(38), row.bottom };
             canvas.text(font_small_, std::to_wstring(i + 1), number_rect, DT_RIGHT, theme.text2);
             RECT label{ row.left + s(44), row.top, rc_overlay_up_[i].left - s(4), row.bottom };
@@ -842,41 +951,39 @@ void MainWindow::paint(HDC target, int width, int height)
     }
 
     // Options card.
-    canvas.boxed(rc_options_.left, rc_options_.top, rc_options_.right, rc_options_.bottom, s(12),
-                 theme.card, theme.border);
+    canvas.boxed(rc_options_.left, rc_options_.top, rc_options_.right, rc_options_.bottom,
+                 s(kCardRadius), theme.card, theme.border);
     {
-        RECT title{ rc_options_.left + s(14), rc_options_.top + s(10),
-                    rc_options_.right - s(14), rc_options_.top + s(28) };
+        const int inner_x = rc_options_.left + s(14);
+        const int inner_right = rc_options_.right - s(14);
+        RECT title{ inner_x, rc_options_.top + s(6), inner_right, rc_options_.top + s(36) };
         canvas.text(font_section_, L"Options", title, DT_LEFT, theme.text);
         if (app_->elevated()) {
-            canvas.boxed(rc_admin_.left, rc_admin_.top, rc_admin_.right, rc_admin_.bottom, s(6),
+            canvas.boxed(rc_admin_.left, rc_admin_.top, rc_admin_.right, rc_admin_.bottom,
+                         s(kControlRadius),
                          blend_color(theme.card, theme.accent, theme.dark ? 0.18f : 0.10f),
                          blend_color(theme.card, theme.accent, 0.45f));
-            canvas.text(font_small_bold_, L"\u2713 Running as administrator", rc_admin_,
-                        DT_CENTER, theme.accent);
+            const std::wstring admin_label = L"Running as administrator";
+            const std::wstring fitted_admin = fit_text_to_width(
+                canvas, font_button_, admin_label,
+                std::max(0, static_cast<int>(rc_admin_.right - rc_admin_.left) - s(24)));
+            canvas.text(font_button_, fitted_admin, rc_admin_, DT_CENTER, theme.accent);
         } else {
-            const bool admin_hover = hover_id_ == ID_ADMIN;
-            const bool admin_down = pressed_id_ == ID_ADMIN;
-            canvas.boxed(rc_admin_.left, rc_admin_.top, rc_admin_.right, rc_admin_.bottom, s(6),
-                         admin_down ? theme.pressed : (admin_hover ? theme.hover : theme.control),
-                         (admin_hover || admin_down) ? blend_color(theme.border, theme.text2, 0.35)
-                                                     : theme.border);
-            canvas.text(font_small_bold_, L"Run as administrator", rc_admin_, DT_CENTER,
-                        theme.text);
+            draw_button(rc_admin_, L"Run as administrator", ID_ADMIN, false, false);
         }
-        const int left_col_x = rc_options_.left + s(14);
+        const int left_col_x = inner_x;
         const int left_col_right = left_col_x + s(292);
-        const int right_col_x = rc_options_.right - s(14) - s(230);
-        const int right_col_right = rc_options_.right - s(14);
-        RECT tracking_head{ left_col_x, rc_options_.top + s(44), left_col_right,
-                            rc_options_.top + s(58) };
-        RECT overlay_head{ right_col_x, rc_options_.top + s(44), right_col_right,
-                           rc_options_.top + s(58) };
+        const int right_col_x = inner_right - s(230);
+        const int right_col_right = inner_right;
+        RECT tracking_head{ left_col_x, rc_options_.top + s(46), left_col_right,
+                            rc_options_.top + s(60) };
+        RECT overlay_head{ right_col_x, rc_options_.top + s(46), right_col_right,
+                           rc_options_.top + s(60) };
         canvas.text(font_small_bold_, L"TRACKING", tracking_head, DT_LEFT, theme.text2);
         canvas.text(font_small_bold_, L"OVERLAY", overlay_head, DT_LEFT, theme.text2);
-        const int divider_x = left_col_right + s(13);
-        canvas.fill_rect(divider_x, rc_options_.top + s(44), divider_x + s(1),
-                         rc_options_.top + s(140), theme.border);
+        const int column_divider_x = left_col_right + s(13);
+        canvas.fill_rect(column_divider_x, rc_options_.top + s(46), column_divider_x + s(1),
+                         rc_options_.top + s(144), theme.border);
 
         struct CheckDef {
             const wchar_t* label;
@@ -892,36 +999,21 @@ void MainWindow::paint(HDC target, int width, int height)
         for (int i = 0; i < 4; ++i) {
             const RECT& row = rc_check_[i];
             const int id = checks[i].id;
-            const bool hover = hover_id_ == id;
-            const bool checked = checks[i].checked;
-            const int box = s(14);
+            const int box = s(kCheckBoxSize);
             const int box_x = row.left + s(2);
             const int box_y = row.top + (row.bottom - row.top - box) / 2;
-            const COLORREF fill = checked ? theme.accent : (hover ? theme.hover : theme.control);
-            const COLORREF edge =
-                checked ? theme.accent
-                        : (hover ? blend_color(theme.border, theme.text2, 0.45) : theme.border);
-            canvas.boxed(box_x, box_y, box_x + box, box_y + box, s(4), fill, edge);
-            if (checked) {
-                canvas.sync_gdi();
-                HPEN pen = CreatePen(PS_SOLID, std::max(1, s(2)), theme.on_accent);
-                HGDIOBJ old_pen = SelectObject(canvas.dc(), pen);
-                MoveToEx(canvas.dc(), box_x + s(3), box_y + s(7), nullptr);
-                LineTo(canvas.dc(), box_x + s(6), box_y + s(10));
-                LineTo(canvas.dc(), box_x + s(11), box_y + s(4));
-                SelectObject(canvas.dc(), old_pen);
-                DeleteObject(pen);
-            }
-            RECT label{ box_x + box + s(7), row.top, row.right, row.bottom };
+            draw_checkbox(canvas, dpi_, theme, box_x, box_y, checks[i].checked,
+                          hover_id_ == id);
+            RECT label{ box_x + box + s(8), row.top, row.right, row.bottom };
             canvas.text(font_body_, checks[i].label, label, DT_LEFT, theme.text);
         }
 
         auto draw_slider = [&](int id, const RECT& track, const std::wstring& label,
                                int value, int minimum, int maximum) {
-            RECT label_rect{ track.left, track.top - s(22), track.right, track.top - s(6) };
+            RECT label_rect{ track.left, track.top - s(24), track.right, track.top - s(4) };
             canvas.text(font_body_, label, label_rect, DT_LEFT, theme.text);
-            canvas.text(font_small_bold_, std::to_wstring(value) + L"%", label_rect, DT_RIGHT,
-                        theme.text2);
+            canvas.text(font_metric_, std::to_wstring(value) + L"%", label_rect, DT_RIGHT,
+                        theme.accent);
 
             const int radius_track = (track.bottom - track.top) / 2;
             canvas.round_fill(track.left, track.top, track.right, track.bottom, radius_track,
@@ -949,18 +1041,96 @@ void MainWindow::paint(HDC target, int width, int height)
         const bool idle_hover = hover_id_ == ID_IDLE_TIMEOUT;
         const bool idle_down = pressed_id_ == ID_IDLE_TIMEOUT;
         canvas.boxed(rc_idle_timeout_.left, rc_idle_timeout_.top, rc_idle_timeout_.right,
-                     rc_idle_timeout_.bottom, s(6),
+                     rc_idle_timeout_.bottom, s(kControlRadius),
                      idle_down ? theme.pressed : (idle_hover ? theme.hover : theme.control),
                      (idle_hover || idle_down) ? blend_color(theme.border, theme.text2, 0.35)
                                                : theme.border);
-        RECT idle_label{ rc_idle_timeout_.left + s(8), rc_idle_timeout_.top,
-                         rc_idle_timeout_.right - s(48), rc_idle_timeout_.bottom };
-        RECT idle_value{ rc_idle_timeout_.right - s(48), rc_idle_timeout_.top,
-                         rc_idle_timeout_.right - s(8), rc_idle_timeout_.bottom };
-        canvas.text(font_small_, L"Auto-end idle session", idle_label, DT_LEFT, theme.text);
-        canvas.text(font_small_bold_,
-                    std::to_wstring(settings.session_idle_seconds) + L" s",
+        RECT idle_label{ rc_idle_timeout_.left + s(12), rc_idle_timeout_.top,
+                         rc_idle_timeout_.right - s(64), rc_idle_timeout_.bottom };
+        RECT idle_value{ rc_idle_timeout_.right - s(64), rc_idle_timeout_.top,
+                         rc_idle_timeout_.right - s(12), rc_idle_timeout_.bottom };
+        canvas.text(font_body_, L"Auto-end idle session", idle_label, DT_LEFT, theme.text);
+        canvas.text(font_metric_, std::to_wstring(settings.session_idle_seconds) + L" s",
                     idle_value, DT_RIGHT, theme.accent);
+
+        // Updates & devices section: same status/action hierarchy as the Light
+        // suite Settings page (body status + small section header + 30 px action).
+        canvas.fill_rect(inner_x, rc_options_.top + s(148), inner_right,
+                         rc_options_.top + s(148) + s(1), theme.border);
+        RECT section_head{ inner_x, rc_options_.top + s(153), inner_right,
+                           rc_options_.top + s(167) };
+        canvas.text(font_small_bold_, L"UPDATES & DEVICES", section_head, DT_LEFT,
+                    theme.text2);
+
+        const UpdateUiState& update = app_->update_state();
+        const std::wstring update_status =
+            update.status.empty() ? std::wstring(L"Not checked") : update.status;
+        COLORREF update_color = theme.text2;
+        if (update.error)
+            update_color = theme.bad;
+        else if (update.phase == UpdatePhase::Available ||
+                 (update.phase == UpdatePhase::Downloading ||
+                  update.phase == UpdatePhase::Verifying ||
+                  update.phase == UpdatePhase::ReadyToInstall ||
+                  update.phase == UpdatePhase::Installing))
+            update_color = theme.accent;
+        // Each status line stops before its own row's action button so long
+        // update or PawnIO readiness strings ellipsize instead of overlapping.
+        const int update_text_right = std::max(
+            static_cast<int>(rc_update_row_.left),
+            static_cast<int>(rc_update_button_.left) - s(kSystemTextGap));
+        RECT update_text{ rc_update_row_.left, rc_update_row_.top, update_text_right,
+                          rc_update_row_.bottom };
+        const std::wstring update_line = fit_text_to_width(
+            canvas, font_body_, update_status,
+            std::max(0, static_cast<int>(update_text.right - update_text.left)));
+        canvas.text(font_body_, update_line, update_text, DT_LEFT, update_color);
+        if (update.phase == UpdatePhase::Downloading && update.progress >= 0) {
+            const int track_left = update_text.left;
+            const int track_right = update_text.right;
+            const int track_top = rc_update_row_.bottom - s(4);
+            const int track_h = s(3);
+            canvas.round_fill(track_left, track_top, track_right, track_top + track_h, s(2),
+                              theme.track);
+            const int filled = track_left + MulDiv(track_right - track_left,
+                                                   std::clamp(update.progress, 0, 100), 100);
+            if (filled > track_left)
+                canvas.round_fill(track_left, track_top, filled, track_top + track_h, s(2),
+                                  theme.accent);
+        }
+        const UpdateButtonView update_view = update_button_view(*app_);
+        const int label_inset = s(kControlRadius * 2);
+        const std::wstring update_fitted = fit_text_to_width(
+            canvas, font_button_, update_view.label,
+            std::max(0, static_cast<int>(rc_update_button_.right - rc_update_button_.left) -
+                            label_inset));
+        draw_button(rc_update_button_, update_fitted, ID_UPDATE_ACTION, update_view.primary,
+                    false);
+
+        COLORREF sensor_color = theme.text2;
+        if (app_->sensor_status_kind() == 2)
+            sensor_color = theme.good;
+        else if (app_->sensor_status_kind() == 1)
+            sensor_color = theme.bad;
+        const bool sensor_btn =
+            app_->sensor_action_enabled() && !app_->sensor_action_label().empty();
+        const int sensor_text_right =
+            sensor_btn ? std::max(static_cast<int>(rc_sensor_row_.left),
+                                  static_cast<int>(rc_sensor_action_.left) - s(kSystemTextGap))
+                       : static_cast<int>(rc_sensor_row_.right);
+        RECT sensor_text{ rc_sensor_row_.left, rc_sensor_row_.top, sensor_text_right,
+                          rc_sensor_row_.bottom };
+        const std::wstring sensor_line = fit_text_to_width(
+            canvas, font_body_, L"PawnIO: " + app_->sensor_status_text(),
+            std::max(0, static_cast<int>(sensor_text.right - sensor_text.left)));
+        canvas.text(font_body_, sensor_line, sensor_text, DT_LEFT, sensor_color);
+        if (sensor_btn) {
+            const std::wstring sensor_fitted = fit_text_to_width(
+                canvas, font_button_, app_->sensor_action_label(),
+                std::max(0, static_cast<int>(rc_sensor_action_.right - rc_sensor_action_.left) -
+                                label_inset));
+            draw_button(rc_sensor_action_, sensor_fitted, ID_SENSOR_ACTION, false, false);
+        }
     }
 
     // Records card.
@@ -1378,6 +1548,10 @@ bool MainWindow::interactive_id(int id) const
         return app_ && app_->has_archived_history();
     if (id == ID_ADMIN)
         return app_ && !app_->elevated();
+    if (id == ID_UPDATE_ACTION)
+        return app_ && !app_->update_busy();
+    if (id == ID_SENSOR_ACTION)
+        return app_ && app_->sensor_action_enabled() && !app_->sensor_action_label().empty();
     if (id == ID_HISTORY_DELETE) {
         const int selected = history_selection();
         if (!app_ || selected < 0)
@@ -1388,8 +1562,9 @@ bool MainWindow::interactive_id(int id) const
     return true;
 }
 
-int MainWindow::hit_test(POINT pt) const
+int MainWindow::hit_test(POINT pt)
 {
+    layout_system_actions();
     if (show_history_) {
         if (point_in(rc_history_clear_, pt) && interactive_id(ID_CLEAR))
             return ID_CLEAR;
@@ -1442,6 +1617,10 @@ int MainWindow::hit_test(POINT pt) const
     }
     if (point_in(rc_admin_, pt) && interactive_id(ID_ADMIN))
         return ID_ADMIN;
+    if (point_in(rc_update_button_, pt) && interactive_id(ID_UPDATE_ACTION))
+        return ID_UPDATE_ACTION;
+    if (point_in(rc_sensor_action_, pt) && interactive_id(ID_SENSOR_ACTION))
+        return ID_SENSOR_ACTION;
     if (point_in(rc_idle_timeout_, pt))
         return ID_IDLE_TIMEOUT;
     if (point_in(rc_opacity_hit_, pt))
@@ -1663,6 +1842,15 @@ void MainWindow::activate(int id)
     case ID_ADMIN:
         app_->run_as_admin();
         break;
+    case ID_UPDATE_ACTION:
+        if (app_->update_can_install())
+            app_->install_update();
+        else
+            app_->check_for_updates();
+        break;
+    case ID_SENSOR_ACTION:
+        app_->install_cpu_sensor_driver();
+        break;
     default:
         if (id >= ID_OVERLAY_TOGGLE_BASE && id < ID_OVERLAY_TOGGLE_BASE + kOverlayItemCount) {
             const int index = id - ID_OVERLAY_TOGGLE_BASE;
@@ -1733,6 +1921,11 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wparam, LPARAM lparam)
     if (msg == app_quit_message()) {
         if (app_)
             app_->request_quit();
+        return 0;
+    }
+    if (msg == kAppUpdateMessage) {
+        if (app_)
+            app_->on_update_message(lparam);
         return 0;
     }
 
