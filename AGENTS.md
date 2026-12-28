@@ -28,7 +28,8 @@ Read `docs/agents/memory.md` first and update it at task close.
     `jump`, `overlay`, `edge`). Print `UX_STEP`, `UX_DONE`, `UX_ALL_DONE`.
 - `scripts\test_installer.ps1` installs/uninstalls in temporary dirs; run only with explicit
   permission. `scripts\release-local.ps1` kills LightAPM processes and packages `dist\`;
-  never run without explicit request.
+  local release/install/relaunch is part of the global delivery rule; full GitHub release/
+  tag/push requires explicit approval.
 
 ## DEV sandbox and safety
 
@@ -66,5 +67,4 @@ Read `docs/agents/memory.md` first and update it at task close.
 
 - Update `docs\qa-coverage.md` when adding controls, harness cases, or pending items; never
   report uncovered steps as PASS.
-- Keep `docs\agents\memory.md` current; `docs\pending.md` and `docs\history\handoff-log.md`
-  are open notes/history, not normative rules.
+- Keep `docs\agents\memory.md` current; `docs\pending.md` holds open doubts, not normative rules.
