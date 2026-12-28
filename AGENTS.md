@@ -69,7 +69,7 @@ Version: only `src\app_version.h` (+ `src\setup\setup.manifest` = `<version>.0`)
 - Phase 2 (parent only, code changes, user present/explicit; subagents/docs end at phase 1): delivery = latest build running per repo recipe — if via task `LightAPM FPS`: `schtasks /End /TN "LightAPM FPS"`, wait no `LightAPM.exe`, `scripts\build.bat` (`TEST_OK`+`BUILD_OK`), `schtasks /Run /TN "LightAPM FPS"` (or elevated direct launch if no task), verify process alive, visible `LightAPM.MainWindow` title `LightAPM v<version>`, task `Running`, SHA-256 == `build\LightAPM.exe`. Leave open; if blocked report output/build.
 - Elevated instance: `--quit` from standard shell is UIPI-blocked; stop only via `schtasks /End`, never `--quit`/`Stop-Process`.
 - Setup assert: SYSTEM CHECK (CPU/GPU/PawnIO) before install; failed is not pass.
-- Iterating: `skip-tests` compile + pure tests when logic changed. Full gate (build, tests, installer sandbox, visual) only at phase-2/pre-release/release. Never weaken a test; report actual output.
+- Iterating: `skip-tests` compile + pure tests when logic changed. Full gate only at pre-release/release; delivery = build/tests + verify hash. Never weaken a test; report actual output.
 
 ## Skills & history
 
