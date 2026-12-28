@@ -1,79 +1,70 @@
-# LightAPM - Agent Guide
+# LightAPM — Repo Agent Rules
 
-Portable Win32 C++17 (MinGW-w64, no service/driver/framework): APM counter + overlay + optional ETW FPS + PawnIO CPU temp. Admin only for FPS or optional all-users setup (`%ProgramFiles%\LightAPM`, UAC).
-Pointers (canonical): rules/diagnosis -> `~/.config/opencode/AGENTS.md`; phases/Safe/QA -> `windows_tools\AGENTS.md`.
+Extends global (`~/.config/opencode/AGENTS.md`) and workspace (`windows_tools/AGENTS.md`).
+Read `docs/agents/memory.md` first and update it at task close.
 
-## Commands
+## Purpose and architecture
 
-| Command | Purpose |
-|---|---|
-| `scripts\build.bat` | Build app+tests+setup+render, run tests (`TEST_OK`, `BUILD_OK`); `skip-tests` = app only |
-| `build\LightAPM-tests.exe` | Pure tests, no Win32 (DEV identity) |
-| `build\LightAPM.exe [--minimized\|--tray\|--silent\|--quit]` | Run/tray/silent/quit; `--takeover` FPS handoff; hotkeys `Ctrl+Shift+O/R/P/C` |
-| `build\LightAPM-DEV.exe [--dev --minimized]` | Agent sandbox (DEV section) |
-| `build\test_render.exe --render build\qa\renders` | PNG renders light/dark x 96/144 |
-| `build\test_render.exe --flows build\qa\flows [flow]` | Flows: PASS/FAIL + PNG/step (`tray`,`main`,`jump`,`overlay`,`edge`) |
-| `scripts\test_installer.ps1` | Sandboxed unattended install/uninstall (`TEST_INSTALLER_OK`) |
-| `scripts\release-local.ps1 [-BackupDir <dir>]` | Build+test+package zip/setup+`.sha256` into `dist\` |
-| `build\LightAPM-Setup.exe [--uninstall\|--unattended [--dir <path>] [--no-system] [--no-shortcuts] [--no-launch] [--remove-data]]` | All-users installer/uninstaller GUI (UAC) |
+- Native Win32 C++17 HUD for APM/FPS/sensors; no API hooks or injection; portable.
+- `src/core/`: pure logic (`apm_engine`, `input_filter`, `session`, `settings`, `overlay_layout`,
+  `sensors`, `format`, `fps_ring`). Keep core Win32-free and testable.
+- `src/platform/`: `input_hook`, `storage`, `fps_monitor`/`fps_task` (ETW), `pawnio_sensor`/
+  `hardware_monitor`, `util` (DEV identity), `lightlink`.
+- `src/ui/`: `main_window`, `overlay`, `tray`, `tray_panel`, `theme`/`text`/`gfx`.
+- `src/setup/`: all-users installer/uninstaller (`asInvoker`, elevates itself via UAC).
+- `src/tests/`: pure tests (`test_main.cpp`) and windowless render/flow harness
+  (`render_windows.cpp`).
 
-Version: only `src\app_version.h` (+ `src\setup\setup.manifest` = `<version>.0`).
+## Build, tests, and harness
 
-## Module map
+- Full build/tests: `scripts\build.bat`. Fast iteration without tests: `scripts\build.bat skip-tests`.
+- Outputs: `build\LightAPM.exe`, `build\LightAPM-DEV.exe`, `build\LightAPM-tests.exe`,
+  `build\test_render.exe`, `build\LightAPM-Setup.exe`. Tests print `TEST_OK <n> checks` or
+  `TEST_FAILED`; build ends `BUILD_OK`.
+- Harness (windowless, fake state):
+  - `build\test_render.exe --render <out_dir> [screen|all]` (default lean light-96;
+    `all` = light/dark × 96/144 full matrix, pre-release/visual only).
+  - `build\test_render.exe --flows <out_dir> [flow]` (alias `--ux`; flows `tray`, `main`,
+    `jump`, `overlay`, `edge`). Print `UX_STEP`, `UX_DONE`, `UX_ALL_DONE`.
+- `scripts\test_installer.ps1` installs/uninstalls in temporary dirs; run only with explicit
+  permission. `scripts\release-local.ps1` kills LightAPM processes and packages `dist\`;
+  never run without explicit request.
 
-- `src\main.cpp` — `wWinMain`: DPI, flags, DEV resolve + fail-closed, mutex, GDI+/DirectWrite, loop.
-- `src\app.*` — controller: tick 100 ms, refresh 250 ms, tray/hotkeys/sessions, FPS handoff, DEV walls.
-- `src\core\apm_engine.*` — smoothed APM, counts, peaks, average, 1 Hz samples.
-- `src\core\input_filter.*` — `KeyEdgeFilter`: up->down only (auto-repeat once).
-- `src\core\settings.*` — settings INI + history CSV clamp/parse; theme never stored.
-- `src\core\session.*` — relevance, archive stats, app-name helpers, `records_summarize`.
-- `src\core\overlay_layout.*` — item order/enabled layout, tolerant parse.
-- `src\core\sensors.*`/`format.*`/`fps_ring.h` — sensor math, formatting, QPC ring.
-- `src\platform\input_hook.*` — `WH_KEYBOARD_LL`/`WH_MOUSE_LL` thread -> SPSC queue.
-- `src\platform\storage.*` — `%APPDATA%\<data folder>\config.ini`+`history.csv`, HKCU Run.
-- `src\platform\fps_monitor.*`/`fps_task.*` — ETW present FPS / task `LightAPM FPS` (`--takeover`).
-- `src\platform\pawnio_sensor.*`/`hardware_monitor.*` — PawnIO CPU temp / 250 ms worker.
-- `src\platform\util.*`/`lightlink.*` — clock/app name, DEV identity / LightLink bus.
-- `src\ui\main_window.*`/`overlay.*` — painted main (History dormant) / layered overlay (bar/box).
-- `src\ui\tray.*`/`tray_panel.*` — notify icon / quick panel.
-- `src\ui\theme.*`/`text.*`/`gfx.*` — theme, DirectWrite text, `Canvas` DIB.
-- `src\setup\setup.*` — installer (RCDATA 501, SYSTEM CHECK, HKLM); keeps data unless `--remove-data`.
-- `src\tests\test_main.cpp`/`render_windows.cpp` — pure tests / windowless renders + flows.
-- `scripts\*`, `.github\workflows\*` — build, installer test, release.
+## DEV sandbox and safety
+
+- DEV detected from `*-DEV.*` name or `--dev` before AUMID/mutex/data paths; identity is
+  `LightAPM-DEV` via `src\platform\util.*` (folders, mutex, AUMID, classes, titles).
+- Fail-closed in `wWinMain`: abort if isolated folders or DEV mutex cannot be resolved; never
+  fall back to productive data.
+- DEV walls: no ETW FPS, no `LightAPM FPS` task, no HKCU Run, no PawnIO install, no hotkeys,
+  no input hooks, no LightLink, overlay forced hidden, no run-as-admin/UAC. Any new system
+  capability must pass through `apm_dev_mode()`.
+- Tests/harness never touch productive `%APPDATA%\LightAPM`, HKCU Run, or task `LightAPM FPS`.
+  Harness uses a default-constructed `App` (`init()` never called, fake palettes, hidden
+  windows, no synthetic input). Never delete productive `%APPDATA%\LightAPM` to make tests pass.
+- If a running `LightAPM` locks the build, report the lock; do not kill the user's process.
 
 ## Invariants
 
-- APM: key hold counts once until keyup; auto-repeat adds nothing. `current_apm` decays continuously (window 60 s, tau 6 s: each action `+60000/tau`, decay `exp(-dt/tau)`); never raw count stuck for a minute.
-- Refresh capped at 250 ms shared by UI/overlay/FPS flush; immediate repaint only for direct user actions.
-- Session starts on first counted action (clock 0 before); pause freezes time/decay/rolling and discards queued input. Auto-end `session_idle_seconds` (90, clamp 15-600); manual end only `Ctrl+Shift+R` or quick-panel `Reset session` (inline confirm).
-- Archive: auto only if relevant (>=10 actions && >=10 s); manual any >=1. Live session = last `history_` row, checkpointed every 30 s when relevant+dirty (never duplicated).
-- Overlay: fixed placeholder slots (`--` never shifts layout); main never topmost; theme follows Windows, no theme switch/LIVE pill.
-- FPS only via ETW present events (no injection/hooks); elevation only for that. CPU temp chain PawnIO -> HWiNFO -> Libre/OHM WMI -> ACPI; never hardcode vendor/board.
-- Portable deps only: Windows system DLLs. PawnIO unmodified (GPL-2.0/LGPL-2.1), notices current.
-- No hardcoded user paths/drives: `%APPDATA%`, `%LOCALAPPDATA%`, `HKCU`/`HKLM`, current-exe paths.
+- APM: one press per up→down transition (auto-repeat ignored); decay τ = 6 s, rolling window
+  60 s, 1 Hz samples capped at 300; `current_apm` decays continuously.
+- Sessions: relevance requires ≥10 actions and ≥10 s; auto-end idle default 90 s (clamp
+  15–600); manual end only `Ctrl+Shift+R` or `Reset session` with inline confirmation;
+  live row = last of `history_`, checkpoint every 30 s.
+- Persistence: `%APPDATA%\LightAPM\{config.ini,history.csv}`, atomic `.tmp` +
+  `MoveFileExW(REPLACE_EXISTING|WRITE_THROUGH)`, max 100 rows, `theme` never persisted,
+  legacy 6-field CSV accepted, 0 means temperature unavailable.
+- UI: placeholders fixed (`--` does not shift layout), main window never topmost, opacity
+  35–100, scale 75–150; Pause/Reset and History are intentionally dormant unless explicitly
+  requested. Keep styles centralized in theme/gfx/text helpers.
+- FPS only via ETW (DXGI/D3D9/DxgKrnl events); CPU temp chain PawnIO → HWiNFO → OHM/Libre
+  WMI → ACPI with `--` fallback. Treat PawnIO binaries and license notices as frozen assets.
+- Version: single source `src\app_version.h`; bump also `src\setup\setup.manifest` to
+  `<version>.0`; tag must equal `v<version>`.
 
-## DEV sandbox (agent build; never prod)
+## Verification and docs
 
-`build\LightAPM-DEV.exe` = same binary (`scripts\build.bat` copies; lock only warns). Detection: `--dev` or exe basename `-DEV.` (case-insensitive) in `wWinMain` before AUMID/mutex/data path; fails closed (`MessageBox` + exit 1) if isolated folders/mutex fail. Pure helpers `src\platform\util.*`; `test_dev_identity` checks prod unchanged off / all isolated on.
-
-- Identity: `%APPDATA%\LightAPM-DEV`/`%LOCALAPPDATA%\LightAPM-DEV`; mutex `Local\LightAPM-DEV.SingleInstance`; classes `LightAPM-DEV.{MainWindow,Overlay,TrayPanel}`; AUMID `LightSuite.LightAPM-DEV`; messages `LightAPM-DEV.{ShowMain,Quit}`; title/caption/tray tip `LightAPM v<version> (DEV)` (overlay `LightAPM Overlay (DEV)`, tray panel `LightAPM (DEV)`).
-- Walls: no ETW FPS session, no task `LightAPM FPS`, no HKCU Run startup reads/writes, no PawnIO driver install, no global hotkeys, no input hook, no LightLink, overlay `overlay_visible=false` forced at load/clamp, no run-as-admin relaunch/UAC; launches unelevated. Installed PawnIO/HWiNFO reads may stay.
-- Ownership: installed prod copy/instance NEVER touched (no launch/close/kill/replace) until explicit release. One DEV instance; parent session (phase 2) only launches it minimized; subagents never launch DEV/GUI. Tests/harness set `apm_set_dev_mode(true)` first, fake state.
-- Harnesses: `--render build\qa\renders` paints real main/overlay/tray (44 PNGs; fails blank/no-text). `--flows build\qa\flows [flow]` drives real hit-test/handlers/logic, PASS/FAIL + PNG per step; only hidden never-shown windows, no synthetic input; modal/HWND-bound and dormant main pause/reset controls are not covered (`skills\lightapm-ui\SKILL.md`), never faked PASS.
-
-## Safety & delivery (see `windows_tools\AGENTS.md`)
-
-- Phase 1 (default; investigation/tests/subagents/audits/docs): no launch/close/kill/elevate/install/schedule, no synthetic input/UAC/task changes on live session; pure tests, static review, temp-dir sandbox only (`--unattended --dir <temp> --no-system --no-shortcuts`); report not verified live.
-- Tests never touch live state (`%APPDATA%\LightAPM`, `HKCU\...\Run`, task `LightAPM FPS`); back up/restore mutated data; never wipe `%APPDATA%\LightAPM` to pass.
-- Do not kill a running exe to unblock phase-1 build (elevated lock -> `Permission denied`); report lock; only phase 2 may stop it.
-- Phase 2 (parent only, code changes, user present/explicit; subagents/docs end at phase 1): delivery = latest build running per repo recipe — if via task `LightAPM FPS`: `schtasks /End /TN "LightAPM FPS"`, wait no `LightAPM.exe`, `scripts\build.bat` (`TEST_OK`+`BUILD_OK`), `schtasks /Run /TN "LightAPM FPS"` (or elevated direct launch if no task), verify process alive, visible `LightAPM.MainWindow` title `LightAPM v<version>`, task `Running`, SHA-256 == `build\LightAPM.exe`. Leave open; if blocked report output/build.
-- Elevated instance: `--quit` from standard shell is UIPI-blocked; stop only via `schtasks /End`, never `--quit`/`Stop-Process`.
-- Setup assert: SYSTEM CHECK (CPU/GPU/PawnIO) before install; failed is not pass.
-- Iterating: `skip-tests` compile + pure tests when logic changed. Full gate only at pre-release/release; delivery = build/tests + verify hash. Never weaken a test; report actual output.
-
-## Skills & history
-
-- `skills\lightapm-engineering\SKILL.md` — contracts, shared state, UI table, QA.
-- `skills\lightapm-ui\SKILL.md` — visual gate, render+flows commands/coverage.
-- `skills\lightapm-release\SKILL.md` — build/test/package/publish checklist.
-- `docs\memory.md` index; log in `docs\history\handoff-log.md`; `docs\pending.md` open doubts.
+- Update `docs\qa-coverage.md` when adding controls, harness cases, or pending items; never
+  report uncovered steps as PASS.
+- Keep `docs\agents\memory.md` current; `docs\pending.md` and `docs\history\handoff-log.md`
+  are open notes/history, not normative rules.
