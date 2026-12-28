@@ -9,6 +9,9 @@
   <a href="#building"><img src="https://img.shields.io/badge/C%2B%2B-17-00599C?style=for-the-badge&logo=c%2B%2B&logoColor=white" alt="C++17"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/LightSuite/LightAPM?style=for-the-badge&color=blue" alt="MIT License"></a>
 </p>
+<p align="center">
+  <img src="docs/screenshots/demo.gif" alt="LightAPM overlay over a game" width="640">
+</p>
 
 ## What it is
 
@@ -21,6 +24,16 @@ Knowing your real APM, frame rate and temperatures at a glance — without a hea
 ## Inspiration
 
 MSI Afterburner + RivaTuner statistics, and my own old APM counter, rebuilt native and tiny.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/main-window.png" alt="LightAPM main window" width="340">
+  <img src="docs/screenshots/quick-panel.png" alt="LightAPM tray quick panel" width="300">
+</p>
+<p align="center">
+  <img src="docs/screenshots/collage.png" alt="LightAPM main window and tray quick panel" width="900">
+</p>
 
 ## Features
 
@@ -38,19 +51,6 @@ Get `LightAPM-v*-win64.zip` (portable, just run it) or `LightAPM-v*-Setup-win64.
 ## Usage
 
 Run `LightAPM.exe` (close hides to tray; `--minimized` starts there). Enable the `FPS` item once and accept the admin prompt; later runs reuse the on-demand task the app registers. Drag overlay items in **Overlay items** to reorder, ▲▼ buttons included.
-
-## Screenshots
-
-<p align="center">
-  <img src="docs/screenshots/demo.gif" alt="LightAPM overlay over a game" width="640">
-</p>
-<p align="center">
-  <img src="docs/screenshots/main-window.png" alt="LightAPM main window" width="340">
-  <img src="docs/screenshots/quick-panel.png" alt="LightAPM tray quick panel" width="300">
-</p>
-<p align="center">
-  <img src="docs/screenshots/collage.png" alt="LightAPM main window and tray quick panel" width="900">
-</p>
 
 ## Compatibility
 
