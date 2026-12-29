@@ -82,6 +82,7 @@ constexpr int kCheckBoxSize = 16;
 // row, label left. The overlay item list keeps its own 16x16 checkboxes.
 constexpr int kToggleWidth = 40;
 constexpr int kToggleHeight = 20;
+constexpr int kToggleThumbSize = 12;
 constexpr int kButtonPaddingX = 16;
 // Updates & devices block: two compact stacked rows (update, PawnIO), each
 // with status text on the left and its own right-aligned adaptive action.
@@ -160,19 +161,23 @@ void draw_toggle(Canvas& canvas, int dpi, const Theme& theme, int left, int top,
     }
     if (enabled && !on) {
         if (pressed)
-            track_color = blend_color(track_color, RGB(0, 0, 0), 0.15);
+            track_color = blend_color(track_color, theme.text, 0.15);
         else if (hover)
             track_color = blend_color(track_color, theme.text2, 0.10);
     }
 
     // Track (rounded full-height bar). Focus (hover proxy) draws an accent
-    // edge; thumb is painted on top afterwards so it is never covered.
+    // edge; a smaller centered thumb is painted on top afterwards.
     if (enabled && hover)
         canvas.boxed(left, top, left + width, top + height, radius, track_color, theme.accent);
     else
         canvas.round_fill(left, top, left + width, top + height, radius, track_color);
-    const int thumb_x = on ? left + width - height : left;
-    canvas.round_fill(thumb_x, top, thumb_x + height, top + height, radius, thumb_color);
+    const int thumb = MulDiv(kToggleThumbSize, dpi, 96);
+    const int thumb_pad = (height - thumb) / 2;
+    const int thumb_top = top + thumb_pad;
+    const int thumb_x = on ? left + width - thumb_pad - thumb : left + thumb_pad;
+    canvas.round_fill(thumb_x, thumb_top, thumb_x + thumb, thumb_top + thumb,
+                      thumb / 2, thumb_color);
 }
 
 LONG outer_width(int dpi, int ui_dpi)
@@ -474,8 +479,8 @@ void MainWindow::layout()
     {
         const int inner_x = rc_options_.left + s(14);
         const int inner_right = rc_options_.right - s(14);
-        const int left_right = inner_x + s(292);
-        const int column_width = (s(292) - s(8)) / 2;
+        const int left_right = inner_x + s(364);
+        const int column_width = (s(364) - s(8)) / 2;
         const int column_two_x = inner_x + column_width + s(8);
         const int toggle_w = s(kToggleWidth);
         const int toggle_h = s(kToggleHeight);
@@ -1034,7 +1039,7 @@ void MainWindow::paint(HDC target, int width, int height)
             draw_button(rc_admin_, L"Run as administrator", ID_ADMIN, false, false);
         }
         const int left_col_x = inner_x;
-        const int left_col_right = left_col_x + s(292);
+        const int left_col_right = left_col_x + s(364);
         const int right_col_x = inner_right - s(230);
         const int right_col_right = inner_right;
         RECT tracking_head{ left_col_x, rc_options_.top + s(46), left_col_right,

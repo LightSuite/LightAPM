@@ -20,7 +20,7 @@ class App;
 class MainWindow {
 public:
     static const wchar_t* class_name();
-    static constexpr int kLogicalWidth = 600;
+    static constexpr int kLogicalWidth = 672;
     static constexpr int kLogicalHeight = 872;
 
     void create(App* app, HINSTANCE instance);
