@@ -14,6 +14,7 @@
 #include "gfx.h"
 #include "session.h"
 #include "theme.h"
+#include "ui_scale.h"
 #include "util.h"
 
 namespace {
@@ -141,10 +142,10 @@ void draw_checkbox(Canvas& canvas, int dpi, const Theme& theme, int left, int to
     }
 }
 
-LONG outer_width(int dpi)
+LONG outer_width(int dpi, int ui_dpi)
 {
-    RECT rect{ 0, 0, MulDiv(MainWindow::kLogicalWidth, dpi, 96),
-               MulDiv(MainWindow::kLogicalHeight, dpi, 96) };
+    RECT rect{ 0, 0, MulDiv(MainWindow::kLogicalWidth, ui_dpi, 96),
+               MulDiv(MainWindow::kLogicalHeight, ui_dpi, 96) };
     AdjustWindowRectExForDpi(&rect, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                              FALSE, 0, static_cast<UINT>(dpi));
     return rect.right - rect.left;
@@ -178,13 +179,28 @@ void force_foreground(HWND hwnd)
     }
 }
 
-LONG outer_height(int dpi)
+LONG outer_height(int dpi, int ui_dpi)
 {
-    RECT rect{ 0, 0, MulDiv(MainWindow::kLogicalWidth, dpi, 96),
-               MulDiv(MainWindow::kLogicalHeight, dpi, 96) };
+    RECT rect{ 0, 0, MulDiv(MainWindow::kLogicalWidth, ui_dpi, 96),
+               MulDiv(MainWindow::kLogicalHeight, ui_dpi, 96) };
     AdjustWindowRectExForDpi(&rect, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                              FALSE, 0, static_cast<UINT>(dpi));
     return rect.bottom - rect.top;
+}
+
+RECT work_area_for_window(HWND hwnd)
+{
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    const HMONITOR monitor =
+        hwnd ? MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) : nullptr;
+    if (monitor && GetMonitorInfoW(monitor, &info))
+        return info.rcWork;
+    RECT work{};
+    if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
+        work = RECT{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+    }
+    return work;
 }
 
 } // namespace
@@ -248,14 +264,18 @@ void MainWindow::create(App* app, HINSTANCE instance)
     dpi_ = static_cast<int>(GetDpiForSystem());
     if (dpi_ <= 0)
         dpi_ = 96;
+    const RECT initial_work = work_area_for_window(nullptr);
+    ui_dpi_ = resolve_ui_dpi(dpi_, initial_work.right - initial_work.left,
+                             initial_work.bottom - initial_work.top, kLogicalWidth,
+                             kLogicalHeight);
     recreate_fonts();
 
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT rect{ 0, 0, MulDiv(kLogicalWidth, dpi_, 96), MulDiv(kLogicalHeight, dpi_, 96) };
+    RECT rect{ 0, 0, MulDiv(kLogicalWidth, ui_dpi(), 96),
+               MulDiv(kLogicalHeight, ui_dpi(), 96) };
     AdjustWindowRectExForDpi(&rect, style, FALSE, 0, static_cast<UINT>(dpi_));
 
-    RECT work{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const RECT& work = initial_work;
     const int outer_width = rect.right - rect.left;
     const int outer_height = rect.bottom - rect.top;
     const int x = work.left + ((work.right - work.left) - outer_width) / 2;
@@ -281,11 +301,7 @@ void MainWindow::create(App* app, HINSTANCE instance)
        forward "show main" to an elevated instance; UIPI drops it otherwise. */
     ChangeWindowMessageFilterEx(hwnd_, app_show_main_message(), MSGFLT_ALLOW, nullptr);
 
-    dpi_ = static_cast<int>(GetDpiForWindow(hwnd_));
-    if (dpi_ <= 0)
-        dpi_ = 96;
-    recreate_fonts();
-    layout();
+    sync_ui_scale(nullptr, true);
 }
 
 void MainWindow::destroy()
@@ -318,16 +334,16 @@ void MainWindow::recreate_fonts()
     const wchar_t* display = L"Segoe UI Variable Display";
     const wchar_t* body = L"Segoe UI Variable Text";
     const wchar_t* small = L"Segoe UI Variable Small";
-    font_big_ = make_ui_font(50, 600, display, dpi_);
-    font_record_ = make_ui_font(34, 600, display, dpi_);
-    font_section_ = make_ui_font(14, 600, body, dpi_);
-    font_body_ = make_ui_font(14, 400, body, dpi_);
-    font_small_ = make_ui_font(11, 400, small, dpi_);
-    font_small_bold_ = make_ui_font(11, 600, small, dpi_);
-    font_metric_ = make_ui_font(14, 600, body, dpi_);
-    font_button_ = make_ui_font(13, 600, body, dpi_);
-    font_value_ = make_ui_font(19, 600, body, dpi_);
-    font_hero_stat_ = make_ui_font(26, 600, body, dpi_);
+    font_big_ = make_ui_font(50, 600, display, ui_dpi());
+    font_record_ = make_ui_font(34, 600, display, ui_dpi());
+    font_section_ = make_ui_font(14, 600, body, ui_dpi());
+    font_body_ = make_ui_font(14, 400, body, ui_dpi());
+    font_small_ = make_ui_font(11, 400, small, ui_dpi());
+    font_small_bold_ = make_ui_font(11, 600, small, ui_dpi());
+    font_metric_ = make_ui_font(14, 600, body, ui_dpi());
+    font_button_ = make_ui_font(13, 600, body, ui_dpi());
+    font_value_ = make_ui_font(19, 600, body, ui_dpi());
+    font_hero_stat_ = make_ui_font(26, 600, body, ui_dpi());
 }
 
 void MainWindow::show()
@@ -655,7 +671,7 @@ void MainWindow::paint(HDC target, int width, int height)
     const bool paused = app_->paused();
 
     Canvas& canvas = canvas_;
-    if (!canvas.begin(target, width, height, theme.bg, dpi_))
+    if (!canvas.begin(target, width, height, theme.bg, ui_dpi()))
         return;
 
     auto draw_button = [&](const RECT& rect, const std::wstring& label, int id,
@@ -912,7 +928,7 @@ void MainWindow::paint(HDC target, int width, int height)
             const int box = s(kCheckBoxSize);
             const int box_x = row.left + s(2);
             const int box_y = row.top + (row.bottom - row.top - box) / 2;
-            draw_checkbox(canvas, dpi_, theme, box_x, box_y, enabled, toggle_hover);
+            draw_checkbox(canvas, ui_dpi(), theme, box_x, box_y, enabled, toggle_hover);
             RECT number_rect{ row.left + s(22), row.top, row.left + s(38), row.bottom };
             canvas.text(font_small_, std::to_wstring(i + 1), number_rect, DT_RIGHT, theme.text2);
             RECT label{ row.left + s(44), row.top, rc_overlay_up_[i].left - s(4), row.bottom };
@@ -1002,7 +1018,7 @@ void MainWindow::paint(HDC target, int width, int height)
             const int box = s(kCheckBoxSize);
             const int box_x = row.left + s(2);
             const int box_y = row.top + (row.bottom - row.top - box) / 2;
-            draw_checkbox(canvas, dpi_, theme, box_x, box_y, checks[i].checked,
+            draw_checkbox(canvas, ui_dpi(), theme, box_x, box_y, checks[i].checked,
                           hover_id_ == id);
             RECT label{ box_x + box + s(8), row.top, row.right, row.bottom };
             canvas.text(font_body_, checks[i].label, label, DT_LEFT, theme.text);
@@ -1874,17 +1890,50 @@ void MainWindow::activate(int id)
         InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-void MainWindow::on_dpi_changed(int dpi, const RECT* suggested)
+void MainWindow::sync_ui_scale(const RECT* suggested, bool recenter)
 {
-    dpi_ = dpi > 0 ? dpi : 96;
+    if (!hwnd_)
+        return;
+    const int window_dpi = static_cast<int>(GetDpiForWindow(hwnd_));
+    if (window_dpi > 0)
+        dpi_ = window_dpi;
+
+    const HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+    const RECT work = work_area_for_window(hwnd_);
+    const int new_ui_dpi = resolve_ui_dpi(dpi_, work.right - work.left,
+                                          work.bottom - work.top, kLogicalWidth,
+                                          kLogicalHeight);
+    const bool scale_changed = new_ui_dpi != ui_dpi();
+    ui_dpi_ = new_ui_dpi;
+    last_monitor_ = monitor;
+
     recreate_fonts();
     layout();
-    if (suggested && hwnd_) {
-        SetWindowPos(hwnd_, nullptr, suggested->left, suggested->top,
-                     suggested->right - suggested->left, suggested->bottom - suggested->top,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
+
+    const int outer_w = outer_width(dpi_, ui_dpi());
+    const int outer_h = outer_height(dpi_, ui_dpi());
+    RECT current{};
+    GetWindowRect(hwnd_, &current);
+    int x = suggested ? suggested->left : current.left;
+    int y = suggested ? suggested->top : current.top;
+    if (recenter || (!suggested && scale_changed)) {
+        x = work.left + ((work.right - work.left) - outer_w) / 2;
+        y = work.top + ((work.bottom - work.top) - outer_h) / 2;
     }
+    x = std::clamp<int>(x, work.left, std::max<int>(work.left, work.right - outer_w));
+    y = std::clamp<int>(y, work.top, std::max<int>(work.top, work.bottom - outer_h));
+
+    adjusting_window_ = true;
+    SetWindowPos(hwnd_, nullptr, x, y, outer_w, outer_h, SWP_NOZORDER | SWP_NOACTIVATE);
+    adjusting_window_ = false;
     invalidate_all();
+}
+
+void MainWindow::on_dpi_changed(int dpi, const RECT* suggested)
+{
+    if (dpi > 0)
+        dpi_ = dpi;
+    sync_ui_scale(suggested, false);
 }
 
 LRESULT CALLBACK MainWindow::window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
@@ -1935,8 +1984,8 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wparam, LPARAM lparam)
            rect here: while iconic it is a tiny placeholder and would shrink
            the window permanently on restore. */
         auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-        const LONG width = outer_width(dpi_);
-        const LONG height = outer_height(dpi_);
+        const LONG width = outer_width(dpi_, ui_dpi());
+        const LONG height = outer_height(dpi_, ui_dpi());
         info->ptMinTrackSize.x = width;
         info->ptMinTrackSize.y = height;
         info->ptMaxTrackSize.x = width;
@@ -1994,10 +2043,26 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wparam, LPARAM lparam)
         return 0;
 
     case WM_SETTINGCHANGE:
+        if (lparam && lstrcmpiW(reinterpret_cast<LPCWSTR>(lparam), L"WorkArea") == 0) {
+            sync_ui_scale(nullptr, false);
+            return 0;
+        }
         if (wparam == 0 && lparam &&
             lstrcmpiW(reinterpret_cast<LPCWSTR>(lparam), L"ImmersiveColorSet") == 0) {
             if (app_)
                 app_->on_system_theme_changed();
+        }
+        return 0;
+
+    case WM_DISPLAYCHANGE:
+        sync_ui_scale(nullptr, true);
+        return 0;
+
+    case WM_MOVE:
+        if (!adjusting_window_ && last_monitor_) {
+            const HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+            if (monitor && monitor != last_monitor_)
+                sync_ui_scale(nullptr, false);
         }
         return 0;
 

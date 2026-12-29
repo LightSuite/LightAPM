@@ -19,8 +19,8 @@ Harness legend (windowless, tests only, fake state, gitignored output):
   main empty/active/paused-extreme/admin/updates/updates-long, overlay bar/
   bar-paused-unavailable/box-all, tray normal/paused-sensor-missing/
   confirm-reset/idle-scrolled.
-- `tests` - `build\LightAPM-tests.exe` (`TEST_OK 480 checks`: DEV
-  identity/fail-closed walls + pure format/session/settings/release logic).
+- `tests` - `build\LightAPM-tests.exe` (`TEST_OK 486 checks`: DEV
+  identity/fail-closed walls + pure format/session/settings/release/ui-scale logic).
 
 Status: **tested** | **fails** (known defect) | **NC** (not coverable
 windowless, reason) | **pending** (harness item feasible, not written).
@@ -55,6 +55,7 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | Footer `+R end session` | paint | pixels `render:main/*`; hotkey handler tested in-process `flow:main#29` |
 | Now / History tabs | dormant (`show_history_` forced false) | **NC** (dormant view: hit-test off, not painted; archive logic pure `tests`) |
 | Dormant History view (summary, session list, Delete/Clear, wheel) | retained rects, disabled | **NC** (dormant by contract; data logic pure `tests` `remove_history_entry` etc.) |
+| Resolution-adaptive layout (monitor DPI + work area -> effective UI DPI, resync on DPI/display/work-area/monitor change) | `core/ui_scale.*`, `MainWindow::sync_ui_scale` | pure `tests` (`test_ui_scale_resolution_adaptation`); live multi-monitor/DPI changes = **NC** (real WM/monitor); pixels `render:main/*` |
 | Window placement/chrome, real hover/capture, DPI/theme live | `WM_PAINT`, `WM_NCHITTEST` | **NC** (real HWND/WM; render covers pixels light/dark 96/144) |
 
 ## 2. Overlay (`overlay.cpp`)

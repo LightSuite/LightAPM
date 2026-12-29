@@ -59,7 +59,12 @@ if ($BackupDir) {
     Copy-Item (Join-Path $Root "resources\*") (Join-Path $Backup "resources") -Recurse -Force
     Copy-Item (Join-Path $Root "docs\screenshots\*") (Join-Path $Backup "docs\screenshots") -Force
     Copy-Item (Join-Path $Root "src\*") (Join-Path $Backup "src") -Recurse -Force
-    Copy-Item $Zip, "$Zip.sha256", $Setup, "$Setup.sha256" $Backup -Force
+    foreach ($Item in @($Zip, "$Zip.sha256", $Setup, "$Setup.sha256")) {
+        $Dest = Join-Path $Backup (Split-Path $Item -Leaf)
+        if ([System.IO.Path]::GetFullPath($Item) -ne [System.IO.Path]::GetFullPath($Dest)) {
+            Copy-Item $Item $Dest -Force
+        }
+    }
     Write-Output "Backup updated: $Backup"
 }
 

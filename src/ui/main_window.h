@@ -121,7 +121,8 @@ private:
     static LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
     LRESULT handle(UINT msg, WPARAM wparam, LPARAM lparam);
 
-    int s(int logical) const { return MulDiv(logical, dpi_, 96); }
+    int ui_dpi() const { return ui_dpi_ > 0 ? ui_dpi_ : dpi_; }
+    int s(int logical) const { return MulDiv(logical, ui_dpi(), 96); }
     int history_row_height() const { return s(52); }
     int history_row_gap() const { return s(4); }
     int history_rows_top() const { return rc_history_list_.top + s(40); }
@@ -131,6 +132,7 @@ private:
     void clamp_history_state();
     void layout();
     void layout_system_actions();
+    void sync_ui_scale(const RECT* suggested, bool recenter);
     void recreate_fonts();
     void destroy_fonts();
     void paint(HDC target, int width, int height);
@@ -151,6 +153,9 @@ private:
     HWND hwnd_ = nullptr;
     Canvas canvas_;
     int dpi_ = 96;
+    int ui_dpi_ = 0;
+    HMONITOR last_monitor_ = nullptr;
+    bool adjusting_window_ = false;
     bool mouse_tracking_ = false;
     int hover_id_ = ID_NONE;
     int pressed_id_ = ID_NONE;

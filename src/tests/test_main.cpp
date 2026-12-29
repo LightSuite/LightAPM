@@ -12,6 +12,7 @@
 #include "sensors.h"
 #include "session.h"
 #include "settings.h"
+#include "ui_scale.h"
 #include "util.h"
 
 static int g_checks = 0;
@@ -954,6 +955,20 @@ static void test_release_update_logic()
     CHECK(!parse_release_json("{\"tag_name\":").valid);
 }
 
+static void test_ui_scale_resolution_adaptation()
+{
+    // Baseline 1080p desktop keeps the designed 96-DPI layout.
+    CHECK(resolve_ui_dpi(96, 1920, 1040, 600, 872) == 96);
+    // 2K/4K at 100% Windows scaling grow with the work area instead of tiny UI.
+    CHECK(resolve_ui_dpi(96, 2560, 1400, 600, 872) == 129);
+    CHECK(resolve_ui_dpi(96, 3840, 2120, 600, 872) == 196);
+    // Larger Windows scaling is honored when it fits, else clamped to the screen.
+    CHECK(resolve_ui_dpi(144, 3840, 2120, 600, 872) == 196);
+    CHECK(resolve_ui_dpi(240, 3840, 2120, 600, 872) == 211);
+    // Notebook panels below 1080p shrink to fit the work area.
+    CHECK(resolve_ui_dpi(96, 1366, 728, 600, 872) == 72);
+}
+
 int main()
 {
     test_engine_empty_state();
@@ -978,6 +993,7 @@ int main()
     test_records_summary();
     test_fps_stamp_ring();
     test_release_update_logic();
+    test_ui_scale_resolution_adaptation();
     test_dev_identity();
     if (g_failures == 0) {
         std::printf("TEST_OK %d checks\n", g_checks);
