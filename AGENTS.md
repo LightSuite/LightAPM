@@ -7,7 +7,7 @@ Read `docs/agents/memory.md` first and update it at task close.
 
 **UI look**: read `windows_tools/UI-STANDARD.md` before any UI edit; it overrides older style wording.
 Known visual gaps (seen in screenshots; some captures were mid-edit: confirm in code, delete the line if already fixed, fix only when that view is in scope):
-- Main window text looks below the 12px minimum (records, options, hotkey footer): measure and apply the type ramp.
+- None open for the main window (min text 12, card padding 16, 32px controls/rows, overlay rows 28 with 28x24 arrows).
 
 ## Purpose and architecture
 

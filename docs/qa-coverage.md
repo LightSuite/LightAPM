@@ -13,13 +13,13 @@ Harness legend (windowless, tests only, fake state, gitignored output):
   `UX_ALL_DONE ran=15 failures=0`; per-step PASS/FAIL + PNG; main is a
   hidden HWND driven directly, tray panel a hidden HWND via
   `SendMessageW`, overlay drawn into its own DIB).
-  Steps per run: main 54, tray 37, jump 15, overlay 10, edge 28.
+  Steps per run: main 55, tray 37, jump 15, overlay 10, edge 28.
 - `render:<case>` - `build\test_render.exe --render build\qa\renders`
   (13 cases x 4 variants = 52 PNG, `RENDER_DONE written=52 failures=0`):
   main empty/active/paused-extreme/admin/updates/updates-long, overlay bar/
   bar-paused-unavailable/box-all, tray normal/paused-sensor-missing/
   confirm-reset/idle-scrolled.
-- `tests` - `build\LightAPM-tests.exe` (`TEST_OK 486 checks`: DEV
+- `tests` - `build\LightAPM-tests.exe` (`TEST_OK 488 checks`: DEV
   identity/fail-closed walls + pure format/session/settings/release/ui-scale logic).
 
 Status: **tested** | **fails** (known defect) | **NC** (not coverable
@@ -45,11 +45,11 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | Idle auto-end cycle (30/60/90/120/180/300/600 s) | idle control | tested full wrap `flow:main#44`; session semantics pure `tests` |
 | Overlay opacity slider (35–100, snap, clamp, wheel/key inert, capture-loss) | `ID_SLIDER_OPACITY`, `DRAG_*` | tested `flow:main#37..43` |
 | Overlay scale slider (75–150, snap-5, clamp, capture-loss) | `ID_SLIDER_SCALE` | tested `flow:main#39..43` |
-| Admin pill (`Run as administrator` / elevated `Running as administrator`, no icon) | `ID_ADMIN` | tested `flow:main#45..46` (hit, disabled when elevated, DEV no-op), `flow:edge#08/#22..24`; measured width + fitting covered by `render:main/admin` (light/dark 96/144) |
+| Admin action (`Run as administrator` 32px button when not elevated / elevated `Running as administrator` 16px icon + text state, not clickable) | `ID_ADMIN` | tested `flow:main#45..46` (hit, disabled when elevated, DEV no-op), layout metrics `flow:main#05`; `render:main/admin` (light/dark 96/144) |
 | Updates & devices: two stacked rows (update, PawnIO), each status left + right-aligned measured adaptive button (`ID_UPDATE_ACTION` single button: Check for updates / Download & Install / Downloading... / Verifying... / Installing..., disabled while busy; PawnIO `ID_SENSOR_ACTION` Install/Repair), ellipsized status left, progress bar | `ID_UPDATE_ACTION`, `ID_SENSOR_ACTION`, `paint` Options | tested `flow:main#47..51` (stacked hit map/geometry, DEV walls for check/install/sensor, busy-disabled, available + downloading progress render), `flow:edge`; pixels `render:main/updates` (available + Not installed) and `render:main/updates-long` across light/dark 96/144; real GitHub network/update install = **NC** here (verified separately in local acceptance; DEV wall blocks in harness) |
 | Release parser/version compare/asset pick/SHA-256 sidecar | `core/release.*` | pure `tests` (`test_release_update_logic`); live HTTP/SHA256/install in platform updater = **NC** in unit tests (DEV wall) |
 | Right-click main background = no-op | `hit_test` | tested `flow:main#47` |
-| Records card: Clear button + disabled after clear | clear rect | tested `flow:main#49`, `flow:edge#04` (inert empty), disabled while only live row pure `tests` |
+| Records card: Clear subtle button (hover/pressed/focus, disabled after clear) | clear rect | tested `flow:main#49`, `flow:edge#04` (inert empty), disabled while only live row pure `tests` |
 | Records summaries: best peak (+app/date), CPU/GPU temp lines, Last 7 days bars | `records_summarize` | pure `tests`; pixels `render:main/*`, `render:main/paused-extreme` |
 | Pause / Reset-session main buttons | dormant: no rect in layout (`ID_PAUSE`/`ID_RESET` only via `activate()`) | handlers tested `flow:main#26..29`, `flow:edge#05..07`; visible buttons absent by design (UI table: dormant) — **NC** (no rect to click) |
 | Footer `+R end session` | paint | pixels `render:main/*`; hotkey handler tested in-process `flow:main#29` |

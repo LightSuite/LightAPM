@@ -76,7 +76,7 @@ std::wstring fit_text_to_width(Canvas& canvas, const UiFont& font, const std::ws
 // all settings rows use the same radii, heights and hover/checked colors.
 constexpr int kCardRadius = 12;
 constexpr int kControlRadius = 6;
-constexpr int kOptionRowHeight = 30;
+constexpr int kOptionRowHeight = 32;
 constexpr int kCheckBoxSize = 16;
 // On/off settings use Win11 toggle switches: 40x20 logical, right side of the
 // row, label left. The overlay item list keeps its own 16x16 checkboxes.
@@ -84,9 +84,23 @@ constexpr int kToggleWidth = 40;
 constexpr int kToggleHeight = 20;
 constexpr int kToggleThumbSize = 12;
 constexpr int kButtonPaddingX = 16;
+// App-surface spacing (UI-STANDARD: window margin/card padding 16, controls
+// 32 high, overlay rows 28 with 28x24 arrows and 12 below the title header).
+constexpr int kWindowMargin = 16;
+constexpr int kCardPadding = 16;
+constexpr int kCardGap = 8;
+constexpr int kHeaderRowHeight = 32;
+constexpr int kMinButtonWidth = 96;
+constexpr int kOverlayCardWidth = 300;
+constexpr int kOverlayRowHeight = 28;
+constexpr int kOverlayArrowWidth = 28;
+constexpr int kOverlayArrowHeight = 24;
+constexpr int kOverlayHeaderGap = 12;
+constexpr int kIdleBoxHeight = 32;
+constexpr int kIdleBoxWidth = 96;
 // Updates & devices block: two compact stacked rows (update, PawnIO), each
 // with status text on the left and its own right-aligned adaptive action.
-constexpr int kSystemBlockTop = 170;
+constexpr int kSystemBlockTop = 196;
 constexpr int kSystemRowGap = 4;
 constexpr int kSystemTextGap = 12;
 constexpr int kSystemMinStatusWidth = 140;
@@ -364,12 +378,13 @@ void MainWindow::destroy_fonts()
     font_value_ = UiFont{};
     font_hero_stat_ = UiFont{};
     font_icons_ = UiFont{};
+    font_icon_lg_ = UiFont{};
 }
 
 void MainWindow::recreate_fonts()
 {
-    // Same type scale as the Light suite (LightAPO reference): body 14,
-    // small 11, section/title 14 semibold, buttons 13 semibold.
+    // App type ramp: body 14, caption 12 (nothing under 12), icons 16 with
+    // 12 px chevrons.
     const wchar_t* display = L"Segoe UI Variable Display";
     const wchar_t* body = L"Segoe UI Variable Text";
     const wchar_t* small = L"Segoe UI Variable Small";
@@ -377,13 +392,14 @@ void MainWindow::recreate_fonts()
     font_record_ = make_ui_font(34, 600, display, ui_dpi());
     font_section_ = make_ui_font(14, 600, body, ui_dpi());
     font_body_ = make_ui_font(14, 400, body, ui_dpi());
-    font_small_ = make_ui_font(11, 400, small, ui_dpi());
-    font_small_bold_ = make_ui_font(11, 600, small, ui_dpi());
+    font_small_ = make_ui_font(12, 400, small, ui_dpi());
+    font_small_bold_ = make_ui_font(12, 600, small, ui_dpi());
     font_metric_ = make_ui_font(14, 600, body, ui_dpi());
-    font_button_ = make_ui_font(13, 600, body, ui_dpi());
+    font_button_ = make_ui_font(14, 600, body, ui_dpi());
     font_value_ = make_ui_font(19, 600, body, ui_dpi());
     font_hero_stat_ = make_ui_font(26, 600, body, ui_dpi());
-    font_icons_ = make_icon_font(10, ui_dpi());
+    font_icons_ = make_icon_font(12, ui_dpi());
+    font_icon_lg_ = make_icon_font(16, ui_dpi());
 }
 
 void MainWindow::show()
@@ -423,62 +439,66 @@ void MainWindow::invalidate_all()
 
 void MainWindow::layout()
 {
-    const int x0 = s(12);
-    const int x1 = s(kLogicalWidth) - s(12);
+    const int x0 = s(kWindowMargin);
+    const int x1 = s(kLogicalWidth - kWindowMargin);
 
     const int button_gap = s(8);
     /* Now/History tabs are temporarily hidden; APM takes the top card slot. */
-    rc_tab_now_ = { x0, s(12), x0 + (x1 - x0 - button_gap) / 2, s(44) };
-    rc_tab_history_ = { rc_tab_now_.right + button_gap, s(12), x1, s(44) };
+    rc_tab_now_ = { x0, s(16), x0 + (x1 - x0 - button_gap) / 2, s(48) };
+    rc_tab_history_ = { rc_tab_now_.right + button_gap, s(16), x1, s(48) };
 
-    rc_hero_ = { x0, s(12), x1, s(70) };
+    rc_hero_ = { x0, s(16), x1, s(74) };
 
-    rc_graph_ = { x0, s(78), x1, s(198) };
-    rc_plot_ = { rc_graph_.left + s(44), rc_graph_.top + s(40),
+    rc_graph_ = { x0, s(82), x1, s(202) };
+    rc_plot_ = { rc_graph_.left + s(64), rc_graph_.top + s(40),
                  rc_graph_.right - s(16), rc_graph_.bottom - s(14) };
 
-    rc_hardware_ = { x0, s(206), x1, s(264) };
+    rc_hardware_ = { x0, s(210), x1, s(268) };
 
     const int button_width = (x1 - x0 - button_gap * 3) / 4;
-    rc_overlay_box_ = { x0, s(272), x0 + button_width, s(304) };
-    rc_click_through_ = { rc_overlay_box_.right + button_gap, s(272),
-                          rc_overlay_box_.right + button_gap + button_width, s(304) };
-    rc_anchor_ = { rc_click_through_.right + button_gap, s(272),
-                   rc_click_through_.right + button_gap + button_width, s(304) };
-    rc_overlay_ = { rc_anchor_.right + button_gap, s(272),
-                    rc_anchor_.right + button_gap + button_width, s(304) };
+    rc_overlay_box_ = { x0, s(276), x0 + button_width, s(308) };
+    rc_click_through_ = { rc_overlay_box_.right + button_gap, s(276),
+                          rc_overlay_box_.right + button_gap + button_width, s(308) };
+    rc_anchor_ = { rc_click_through_.right + button_gap, s(276),
+                   rc_click_through_.right + button_gap + button_width, s(308) };
+    rc_overlay_ = { rc_anchor_.right + button_gap, s(276),
+                    rc_anchor_.right + button_gap + button_width, s(308) };
 
-    rc_overlay_items_ = { x0, s(312), x0 + s(332), s(576) };
-    rc_records_ = { rc_overlay_items_.right + s(10), s(312), x1, s(576) };
-    rc_clear_ = { rc_records_.right - s(14) - s(44), rc_records_.top + s(11),
-                  rc_records_.right - s(14), rc_records_.top + s(33) };
-    rc_overlay_reset_ = { rc_overlay_items_.right - s(14) - s(44),
-                          rc_overlay_items_.top + s(11),
-                          rc_overlay_items_.right - s(14),
-                          rc_overlay_items_.top + s(33) };
+    const int side_top = s(316);
+    const int side_bottom = s(672);
+    rc_overlay_items_ = { x0, side_top, x0 + s(kOverlayCardWidth), side_bottom };
+    rc_records_ = { rc_overlay_items_.right + s(12), side_top, x1, side_bottom };
+    const int header_top = side_top + s(kCardPadding);
+    const int header_bottom = header_top + s(kHeaderRowHeight);
+    rc_overlay_reset_ = { rc_overlay_items_.right - s(kCardPadding) - s(kMinButtonWidth),
+                          header_top, rc_overlay_items_.right - s(kCardPadding),
+                          header_bottom };
+    rc_clear_ = { rc_records_.right - s(kCardPadding) - s(kMinButtonWidth),
+                  header_top, rc_records_.right - s(kCardPadding), header_bottom };
 
     {
-        const int inner_x = rc_overlay_items_.left + s(14);
-        const int inner_right = rc_overlay_items_.right - s(14);
-        const int button_w = s(26);
-        const int button_h = s(18);
+        const int inner_x = rc_overlay_items_.left + s(kCardPadding);
+        const int inner_right = rc_overlay_items_.right - s(kCardPadding);
+        const int rows_top = header_bottom + s(kOverlayHeaderGap);
+        const int arrow_w = s(kOverlayArrowWidth);
+        const int arrow_h = s(kOverlayArrowHeight);
         for (int i = 0; i < kOverlayItemCount; ++i) {
-            const int top = rc_overlay_items_.top + s(42) + i * s(22);
-            rc_overlay_row_[i] = { inner_x, top, inner_right, top + s(20) };
-            const int button_y = top + (s(20) - button_h) / 2;
-            rc_overlay_down_[i] = { inner_right - button_w, button_y,
-                                    inner_right, button_y + button_h };
-            rc_overlay_up_[i] = { inner_right - button_w * 2 - s(4), button_y,
-                                  inner_right - button_w - s(4), button_y + button_h };
+            const int top = rows_top + i * s(kOverlayRowHeight);
+            rc_overlay_row_[i] = { inner_x, top, inner_right, top + s(kOverlayRowHeight) };
+            const int button_y = top + (s(kOverlayRowHeight) - arrow_h) / 2;
+            rc_overlay_down_[i] = { inner_right - arrow_w, button_y,
+                                    inner_right, button_y + arrow_h };
+            rc_overlay_up_[i] = { rc_overlay_down_[i].left - s(4) - arrow_w, button_y,
+                                  rc_overlay_down_[i].left - s(4), button_y + arrow_h };
             rc_overlay_toggle_[i] = { inner_x, top, rc_overlay_up_[i].left - s(4),
-                                      top + s(20) };
+                                      top + s(kOverlayRowHeight) };
         }
     }
 
-    rc_options_ = { x0, s(584), x1, s(828) };
+    rc_options_ = { x0, s(680), x1, s(960) };
     {
-        const int inner_x = rc_options_.left + s(14);
-        const int inner_right = rc_options_.right - s(14);
+        const int inner_x = rc_options_.left + s(kCardPadding);
+        const int inner_right = rc_options_.right - s(kCardPadding);
         const int left_right = inner_x + s(364);
         const int column_width = (s(364) - s(8)) / 2;
         const int column_two_x = inner_x + column_width + s(8);
@@ -490,7 +510,7 @@ void MainWindow::layout()
             const int row = i / 2;
             const int column = i % 2;
             const int left = column == 0 ? inner_x : column_two_x;
-            const int top = rc_options_.top + s(64) + row * s(26);
+            const int top = rc_options_.top + s(76) + row * s(26);
             rc_check_[i] = { left, top, left + column_width, top + row_h };
             // Toggle: 40x20 logical, right side of the row, label left.
             // Single geometry shared by paint and hit-test.
@@ -499,26 +519,36 @@ void MainWindow::layout()
             rc_toggle_[i] = { toggle_right - toggle_w, toggle_top,
                               toggle_right, toggle_top + toggle_h };
         }
-        const int sliders_x = rc_options_.right - s(14) - s(230);
-        const int sliders_right = rc_options_.right - s(14);
-        // Size the admin pill from the label (measured with the button font) +
-        // horizontal padding, capped to the right column so neither "Run as
-        // administrator" nor the elevated status clips.
-        const SIZE admin_size = canvas_.text_size(font_button_, L"Running as administrator");
-        const int admin_width = std::clamp(
-            static_cast<int>(admin_size.cx) + s(kButtonPaddingX * 2), s(150), s(230));
-        rc_admin_ = { inner_right - admin_width, rc_options_.top + s(6), inner_right,
-                      rc_options_.top + s(36) };
-        rc_idle_timeout_ = { inner_x, rc_options_.top + s(116), left_right,
-                             rc_options_.top + s(142) };
-        rc_opacity_track_ = { sliders_x, rc_options_.top + s(88),
-                              sliders_right, rc_options_.top + s(94) };
-        rc_opacity_hit_ = { sliders_x, rc_options_.top + s(60),
-                            sliders_right, rc_options_.top + s(100) };
-        rc_scale_track_ = { sliders_x, rc_options_.top + s(132),
-                            sliders_right, rc_options_.top + s(138) };
-        rc_scale_hit_ = { sliders_x, rc_options_.top + s(104),
-                          sliders_right, rc_options_.top + s(144) };
+        const int sliders_x = rc_options_.right - s(kCardPadding) - s(230);
+        const int sliders_right = rc_options_.right - s(kCardPadding);
+        // Header action: standard 32px button whose width is measured from
+        // "Run as administrator"; when elevated the same rect holds the
+        // icon+text status (not interactive).
+        const SIZE admin_btn_size =
+            canvas_.text_size(font_button_, L"Run as administrator");
+        const int admin_button_width = std::max(
+            s(kMinButtonWidth), static_cast<int>(admin_btn_size.cx) + s(24));
+        const SIZE admin_status_size =
+            canvas_.text_size(font_body_, L"Running as administrator");
+        const int admin_status_width =
+            s(16) + s(8) + static_cast<int>(admin_status_size.cx);
+        const int admin_width =
+            (app_ && app_->elevated()) ? admin_status_width : admin_button_width;
+        const int opt_header_top = rc_options_.top + s(16);
+        const int opt_header_bottom = opt_header_top + s(kHeaderRowHeight);
+        rc_admin_ = { inner_right - admin_width, opt_header_top, inner_right,
+                      opt_header_bottom };
+        rc_idle_timeout_ = { left_right - s(kIdleBoxWidth),
+                             rc_options_.top + s(128), left_right,
+                             rc_options_.top + s(128) + s(kIdleBoxHeight) };
+        rc_opacity_track_ = { sliders_x, rc_options_.top + s(104),
+                              sliders_right, rc_options_.top + s(110) };
+        rc_opacity_hit_ = { sliders_x, rc_options_.top + s(76),
+                            sliders_right, rc_options_.top + s(116) };
+        rc_scale_track_ = { sliders_x, rc_options_.top + s(148),
+                            sliders_right, rc_options_.top + s(154) };
+        rc_scale_hit_ = { sliders_x, rc_options_.top + s(120),
+                          sliders_right, rc_options_.top + s(160) };
         // Each action button is sized from its widest label + horizontal
         // padding, capped so its row always keeps readable status width.
         int update_text_width = 0;
@@ -570,8 +600,8 @@ void MainWindow::layout_system_actions()
 {
     if (!app_)
         return;
-    const int inner_x = rc_options_.left + s(14);
-    const int inner_right = rc_options_.right - s(14);
+    const int inner_x = rc_options_.left + s(kCardPadding);
+    const int inner_right = rc_options_.right - s(kCardPadding);
     const int block_top = rc_options_.top + s(kSystemBlockTop);
     const int row_h = s(kOptionRowHeight);
     rc_update_row_ = { inner_x, block_top, inner_right, block_top + row_h };
@@ -750,6 +780,25 @@ void MainWindow::paint(HDC target, int width, int height)
         canvas.boxed(rect.left, rect.top, rect.right, rect.bottom, s(kControlRadius), fill, edge);
         canvas.text(font_button_, label, rect, DT_CENTER, text_color);
     };
+    // Subtle card-header button (Reset / Clear): 32px high, rest is flat,
+    // hover/pressed fills and shows the accent focus edge, disabled muted.
+    auto draw_subtle_button = [&](const RECT& rect, const std::wstring& label, int id) {
+        const bool enabled = interactive_id(id);
+        const bool hover = enabled && hover_id_ == id;
+        const bool down = enabled && pressed_id_ == id;
+        COLORREF fill = theme.card;
+        COLORREF edge = theme.card;
+        COLORREF text_color = theme.text2;
+        if (!enabled) {
+            text_color = blend_color(theme.card, theme.text2, 0.4);
+        } else {
+            fill = down ? theme.pressed : (hover ? theme.hover : theme.card);
+            edge = (hover || down) ? theme.accent : theme.card;
+            text_color = (hover || down) ? theme.text : theme.text2;
+        }
+        canvas.boxed(rect.left, rect.top, rect.right, rect.bottom, s(kControlRadius), fill, edge);
+        canvas.text(font_button_, label, rect, DT_CENTER, text_color);
+    };
     /* Now/History navigation is temporarily hidden; the History view code is
        kept below and shown again only when the tabs are re-enabled. */
     show_history_ = false;
@@ -759,8 +808,8 @@ void MainWindow::paint(HDC target, int width, int height)
     canvas.boxed(rc_hero_.left, rc_hero_.top, rc_hero_.right, rc_hero_.bottom, s(12),
                  theme.card, theme.border);
     {
-        const int left = rc_hero_.left + s(14);
-        const int right = rc_hero_.right - s(14);
+        const int left = rc_hero_.left + s(kCardPadding);
+        const int right = rc_hero_.right - s(kCardPadding);
         const int top = rc_hero_.top;
         const int bottom = rc_hero_.bottom;
         RECT title{ left, top, left + s(70), bottom };
@@ -787,7 +836,7 @@ void MainWindow::paint(HDC target, int width, int height)
             const std::wstring fitted_value =
                 fit_text_to_width(canvas, font_metric_, metrics[i].value, cell_right - cell_left);
             canvas.text(font_metric_, fitted_value, value_rect, DT_LEFT,
-                        paused ? theme.warn : theme.accent);
+                        paused ? theme.warn : theme.text);
         }
     }
 
@@ -826,7 +875,8 @@ void MainWindow::paint(HDC target, int width, int height)
             if (y > plot.bottom - s(1))
                 y = plot.bottom - s(1);
             canvas.fill_rect(plot.left, y, plot.right, y + s(1), grid_color);
-            RECT tick_rect{ rc_graph_.left + s(8), y - s(8), plot.left - s(6), y + s(8) };
+            RECT tick_rect{ rc_graph_.left + s(kCardPadding), y - s(8),
+                            plot.left - s(8), y + s(8) };
             canvas.text(font_small_, std::to_wstring(step * i), tick_rect, DT_RIGHT, theme.text2);
         }
 
@@ -835,9 +885,10 @@ void MainWindow::paint(HDC target, int width, int height)
             canvas.text(font_small_, L"Collecting activity...", empty_rect, DT_CENTER, theme.text2);
         } else {
             const int count = static_cast<int>(samples.size());
-            const int slots = static_cast<int>(ApmEngine::kDefaultMaxSamples);
             const int plot_width = plot.right - plot.left;
-            const int divisor = std::max(1, slots - 1);
+            // Fill the plot from its left edge across the collected series so
+            // short sessions do not appear only on the right half.
+            const int divisor = std::max(1, count - 1);
 
             std::vector<POINT> points;
             points.reserve(static_cast<size_t>(count));
@@ -895,8 +946,8 @@ void MainWindow::paint(HDC target, int width, int height)
     canvas.boxed(rc_hardware_.left, rc_hardware_.top, rc_hardware_.right, rc_hardware_.bottom, s(12),
                  theme.card, theme.border);
     {
-        const int left = rc_hardware_.left + s(14);
-        const int right = rc_hardware_.right - s(14);
+        const int left = rc_hardware_.left + s(kCardPadding);
+        const int right = rc_hardware_.right - s(kCardPadding);
         const int top = rc_hardware_.top;
         const int bottom = rc_hardware_.bottom;
         RECT title{ left, top, left + s(70), bottom };
@@ -937,7 +988,7 @@ void MainWindow::paint(HDC target, int width, int height)
             RECT value_rect{ cell_left, top + s(27), cell_right, top + s(52) };
             canvas.text(font_small_, metrics[i].label, label_rect, DT_LEFT, theme.text2);
             canvas.text(font_metric_, metrics[i].value, value_rect, DT_LEFT,
-                        metrics[i].available ? theme.accent : theme.text2);
+                        metrics[i].available ? theme.text : theme.text2);
         }
     }
 
@@ -955,11 +1006,10 @@ void MainWindow::paint(HDC target, int width, int height)
     canvas.boxed(rc_overlay_items_.left, rc_overlay_items_.top, rc_overlay_items_.right,
                  rc_overlay_items_.bottom, s(12), theme.card, theme.border);
     {
-        RECT title{ rc_overlay_items_.left + s(14), rc_overlay_items_.top + s(12),
-                    rc_overlay_reset_.left - s(4), rc_overlay_items_.top + s(32) };
+        RECT title{ rc_overlay_items_.left + s(kCardPadding), rc_overlay_reset_.top,
+                    rc_overlay_reset_.left - s(8), rc_overlay_reset_.bottom };
         canvas.text(font_section_, L"Overlay items", title, DT_LEFT, theme.text);
-        canvas.text(font_small_bold_, L"Reset", rc_overlay_reset_, DT_RIGHT,
-                    hover_id_ == ID_OVERLAY_RESET ? theme.accent : theme.text2);
+        draw_subtle_button(rc_overlay_reset_, L"Reset", ID_OVERLAY_RESET);
 
         const OverlayLayout& layout = settings.overlay_layout;
         if (drag_overlay_active_ && drag_overlay_index_ >= 0 &&
@@ -982,7 +1032,7 @@ void MainWindow::paint(HDC target, int width, int height)
                           toggle_hover);
             RECT number_rect{ row.left + s(22), row.top, row.left + s(38), row.bottom };
             canvas.text(font_small_, std::to_wstring(i + 1), number_rect, DT_RIGHT, theme.text2);
-            RECT label{ row.left + s(44), row.top, rc_overlay_up_[i].left - s(4), row.bottom };
+            RECT label{ row.left + s(44), row.top, rc_overlay_up_[i].left - s(8), row.bottom };
             canvas.text(font_body_, overlay_item_name(item), label, DT_LEFT,
                         enabled ? theme.text : theme.text2);
 
@@ -1021,20 +1071,19 @@ void MainWindow::paint(HDC target, int width, int height)
     canvas.boxed(rc_options_.left, rc_options_.top, rc_options_.right, rc_options_.bottom,
                  s(kCardRadius), theme.card, theme.border);
     {
-        const int inner_x = rc_options_.left + s(14);
-        const int inner_right = rc_options_.right - s(14);
-        RECT title{ inner_x, rc_options_.top + s(6), inner_right, rc_options_.top + s(36) };
+        const int inner_x = rc_options_.left + s(kCardPadding);
+        const int inner_right = rc_options_.right - s(kCardPadding);
+        RECT title{ inner_x, rc_admin_.top, inner_right, rc_admin_.bottom };
         canvas.text(font_section_, L"Options", title, DT_LEFT, theme.text);
         if (app_->elevated()) {
-            canvas.boxed(rc_admin_.left, rc_admin_.top, rc_admin_.right, rc_admin_.bottom,
-                         s(kControlRadius),
-                         blend_color(theme.card, theme.accent, theme.dark ? 0.18f : 0.10f),
-                         blend_color(theme.card, theme.accent, 0.45f));
-            const std::wstring admin_label = L"Running as administrator";
-            const std::wstring fitted_admin = fit_text_to_width(
-                canvas, font_button_, admin_label,
-                std::max(0, static_cast<int>(rc_admin_.right - rc_admin_.left) - s(24)));
-            canvas.text(font_button_, fitted_admin, rc_admin_, DT_CENTER, theme.accent);
+            RECT icon_rect{ rc_admin_.left, rc_admin_.top, rc_admin_.left + s(16),
+                            rc_admin_.bottom };
+            RECT text_rect{ rc_admin_.left + s(24), rc_admin_.top, rc_admin_.right,
+                            rc_admin_.bottom };
+            canvas.text(font_icon_lg_, L"\uE73E", icon_rect,
+                        DT_CENTER | DT_NOPREFIX, theme.text2);
+            canvas.text(font_body_, L"Running as administrator", text_rect, DT_RIGHT,
+                        theme.text);
         } else {
             draw_button(rc_admin_, L"Run as administrator", ID_ADMIN, false, false);
         }
@@ -1042,15 +1091,15 @@ void MainWindow::paint(HDC target, int width, int height)
         const int left_col_right = left_col_x + s(364);
         const int right_col_x = inner_right - s(230);
         const int right_col_right = inner_right;
-        RECT tracking_head{ left_col_x, rc_options_.top + s(46), left_col_right,
-                            rc_options_.top + s(60) };
-        RECT overlay_head{ right_col_x, rc_options_.top + s(46), right_col_right,
-                           rc_options_.top + s(60) };
+        RECT tracking_head{ left_col_x, rc_options_.top + s(56), left_col_right,
+                            rc_options_.top + s(72) };
+        RECT overlay_head{ right_col_x, rc_options_.top + s(56), right_col_right,
+                           rc_options_.top + s(72) };
         canvas.text(font_small_bold_, L"TRACKING", tracking_head, DT_LEFT, theme.text2);
         canvas.text(font_small_bold_, L"OVERLAY", overlay_head, DT_LEFT, theme.text2);
-        const int column_divider_x = left_col_right + s(13);
-        canvas.fill_rect(column_divider_x, rc_options_.top + s(46), column_divider_x + s(1),
-                         rc_options_.top + s(144), theme.border);
+        const int column_divider_x = left_col_right + s(7);
+        canvas.fill_rect(column_divider_x, rc_options_.top + s(56), column_divider_x + s(1),
+                         rc_options_.top + s(160), theme.border);
 
         struct CheckDef {
             const wchar_t* label;
@@ -1082,7 +1131,7 @@ void MainWindow::paint(HDC target, int width, int height)
             RECT label_rect{ track.left, track.top - s(24), track.right, track.top - s(4) };
             canvas.text(font_body_, label, label_rect, DT_LEFT, theme.text);
             canvas.text(font_metric_, std::to_wstring(value) + L"%", label_rect, DT_RIGHT,
-                        theme.accent);
+                        theme.text);
 
             const int radius_track = (track.bottom - track.top) / 2;
             canvas.round_fill(track.left, track.top, track.right, track.bottom, radius_track,
@@ -1109,25 +1158,30 @@ void MainWindow::paint(HDC target, int width, int height)
 
         const bool idle_hover = hover_id_ == ID_IDLE_TIMEOUT;
         const bool idle_down = pressed_id_ == ID_IDLE_TIMEOUT;
+        RECT idle_label{ inner_x, rc_idle_timeout_.top, rc_idle_timeout_.left - s(12),
+                         rc_idle_timeout_.bottom };
+        canvas.text(font_body_, L"Auto-end idle session", idle_label, DT_LEFT, theme.text);
         canvas.boxed(rc_idle_timeout_.left, rc_idle_timeout_.top, rc_idle_timeout_.right,
                      rc_idle_timeout_.bottom, s(kControlRadius),
                      idle_down ? theme.pressed : (idle_hover ? theme.hover : theme.control),
                      (idle_hover || idle_down) ? blend_color(theme.border, theme.text2, 0.35)
                                                : theme.border);
-        RECT idle_label{ rc_idle_timeout_.left + s(12), rc_idle_timeout_.top,
-                         rc_idle_timeout_.right - s(64), rc_idle_timeout_.bottom };
-        RECT idle_value{ rc_idle_timeout_.right - s(64), rc_idle_timeout_.top,
-                         rc_idle_timeout_.right - s(12), rc_idle_timeout_.bottom };
-        canvas.text(font_body_, L"Auto-end idle session", idle_label, DT_LEFT, theme.text);
+        RECT idle_value{ rc_idle_timeout_.left + s(12), rc_idle_timeout_.top,
+                         rc_idle_timeout_.right - s(32), rc_idle_timeout_.bottom };
+        RECT idle_chevron{ rc_idle_timeout_.right - s(12) - s(12),
+                           rc_idle_timeout_.top, rc_idle_timeout_.right - s(12),
+                           rc_idle_timeout_.bottom };
         canvas.text(font_metric_, std::to_wstring(settings.session_idle_seconds) + L" s",
-                    idle_value, DT_RIGHT, theme.accent);
+                    idle_value, DT_RIGHT, theme.text);
+        canvas.text(font_icons_, L"\uE70D", idle_chevron, DT_CENTER | DT_NOPREFIX,
+                    theme.text2);
 
         // Updates & devices section: same status/action hierarchy as the Light
-        // suite Settings page (body status + small section header + 30 px action).
-        canvas.fill_rect(inner_x, rc_options_.top + s(148), inner_right,
-                         rc_options_.top + s(148) + s(1), theme.border);
-        RECT section_head{ inner_x, rc_options_.top + s(153), inner_right,
-                           rc_options_.top + s(167) };
+        // suite Settings page (body status + small section header + 32 px action).
+        canvas.fill_rect(inner_x, rc_options_.top + s(168), inner_right,
+                         rc_options_.top + s(168) + s(1), theme.border);
+        RECT section_head{ inner_x, rc_options_.top + s(176), inner_right,
+                           rc_options_.top + s(192) };
         canvas.text(font_small_bold_, L"UPDATES & DEVICES", section_head, DT_LEFT,
                     theme.text2);
 
@@ -1142,7 +1196,7 @@ void MainWindow::paint(HDC target, int width, int height)
                   update.phase == UpdatePhase::Verifying ||
                   update.phase == UpdatePhase::ReadyToInstall ||
                   update.phase == UpdatePhase::Installing))
-            update_color = theme.accent;
+            update_color = theme.text;
         // Each status line stops before its own row's action button so long
         // update or PawnIO readiness strings ellipsize instead of overlapping.
         const int update_text_right = std::max(
@@ -1206,23 +1260,19 @@ void MainWindow::paint(HDC target, int width, int height)
     canvas.boxed(rc_records_.left, rc_records_.top, rc_records_.right, rc_records_.bottom, s(12),
                  theme.card, theme.border);
     {
-        const int left = rc_records_.left + s(14);
-        const int right = rc_records_.right - s(14);
+        const int left = rc_records_.left + s(kCardPadding);
+        const int right = rc_records_.right - s(kCardPadding);
         const int top = rc_records_.top;
         const int width = right - left;
 
-        RECT title{ left, top + s(12), rc_clear_.left - s(4), top + s(32) };
+        RECT title{ left, rc_clear_.top, rc_clear_.left - s(8), rc_clear_.bottom };
         canvas.text(font_section_, L"Records", title, DT_LEFT, theme.text);
+        draw_subtle_button(rc_clear_, L"Clear", ID_CLEAR);
 
         const bool has_records = !history.empty();
-        const bool can_clear = app_->has_archived_history();
-        canvas.text(font_small_bold_, L"Clear", rc_clear_, DT_RIGHT,
-                    can_clear ? (hover_id_ == ID_CLEAR ? theme.accent : theme.text2)
-                              : blend_color(theme.card, theme.text2, 0.4));
-
         if (!has_records) {
-            RECT empty_title{ left, top + s(96), right, top + s(116) };
-            RECT empty_hint{ left, top + s(120), right, top + s(136) };
+            RECT empty_title{ left, top + s(150), right, top + s(170) };
+            RECT empty_hint{ left, top + s(174), right, top + s(190) };
             canvas.text(font_body_, L"No records yet", empty_title, DT_CENTER, theme.text2);
             canvas.text(font_small_,
                         L"Saved after " + std::to_wstring(settings.session_idle_seconds) +
@@ -1231,84 +1281,82 @@ void MainWindow::paint(HDC target, int width, int height)
         } else {
             const RecordsSummary& records = last_records_summary_;
 
-            // Best peak with the app and date that set it.
+            // Best peak with the app and date that set it. Use the sanitized
+            // process name (not the short list label) fit to the card edge.
             const std::wstring peak_text = std::to_wstring(records.best_peak_apm);
             const int peak_width = std::min(
                 width, static_cast<int>(canvas.text_size(font_record_, peak_text).cx) + s(4));
-            RECT peak_value{ left, top + s(36), left + peak_width, top + s(80) };
-            canvas.text(font_record_, peak_text, peak_value, DT_LEFT, theme.accent);
+            RECT peak_value{ left, top + s(56), left + peak_width, top + s(100) };
+            canvas.text(font_record_, peak_text, peak_value, DT_LEFT, theme.text);
             const int app_left = peak_value.right + s(8);
             const int app_width = std::max(0, right - app_left);
-            RECT peak_app_rect{ app_left, top + s(42), right, top + s(58) };
-            RECT peak_date{ app_left, top + s(62), right, top + s(78) };
+            RECT peak_app_rect{ app_left, top + s(60), right, top + s(76) };
+            RECT peak_date{ app_left, top + s(80), right, top + s(96) };
             canvas.text(font_small_bold_,
                         fit_text_to_width(canvas, font_small_bold_,
-                                          widen_utf8(app_display_text(records.best_peak_app)),
+                                          widen_utf8(sanitize_app_name(records.best_peak_app)),
                                           app_width),
                         peak_app_rect, DT_LEFT, theme.text);
             canvas.text(font_small_, format_local_datetime(records.best_peak_start_unix),
                         peak_date, DT_LEFT, theme.text2);
 
             // Per-session average and maximum CPU / GPU temperatures in fixed
-            // aligned columns so both rows line up regardless of digit widths.
+            // aligned columns; all cells share one 14px font size and row rect
+            // so CPU/GPU, avg/max and values sit on the same baseline.
             const int name_col_width = std::max(
-                static_cast<int>(canvas.text_size(font_small_bold_, L"CPU").cx),
-                static_cast<int>(canvas.text_size(font_small_bold_, L"GPU").cx));
+                static_cast<int>(canvas.text_size(font_metric_, L"CPU").cx),
+                static_cast<int>(canvas.text_size(font_metric_, L"GPU").cx));
             const int avg_label_width =
-                static_cast<int>(canvas.text_size(font_small_, L"avg").cx);
+                static_cast<int>(canvas.text_size(font_body_, L"avg").cx);
             const int max_label_width =
-                static_cast<int>(canvas.text_size(font_small_, L"max").cx);
+                static_cast<int>(canvas.text_size(font_body_, L"max").cx);
             const int temp_slot_width =
                 static_cast<int>(canvas.text_size(font_metric_, L"100\u00B0C").cx);
             const int name_x = left;
-            const int avg_label_x = left + name_col_width + s(6);
-            const int avg_value_x = avg_label_x + avg_label_width + s(4);
-            const int max_label_x = avg_value_x + temp_slot_width + s(8);
-            const int max_value_x = max_label_x + max_label_width + s(4);
+            const int avg_label_x = name_x + name_col_width + s(12);
+            const int avg_value_x = avg_label_x + avg_label_width + s(8);
+            const int max_label_x = avg_value_x + temp_slot_width + s(12);
+            const int max_value_x = max_label_x + max_label_width + s(8);
             auto draw_temp_line = [&](int row_top, const wchar_t* who, int avg,
                                       int max) {
-                const int row_bottom = row_top + s(16);
+                const RECT row_rect{ 0, row_top, 0, row_top + s(20) };
                 auto put = [&](const UiFont& font, const std::wstring& text, int x,
-                               int width, UINT format, COLORREF color, int dy) {
-                    RECT rect{ x, row_top + dy, x + width, row_bottom + dy };
+                               int cell_width, UINT format, COLORREF color) {
+                    RECT rect{ x, row_rect.top, x + cell_width, row_rect.bottom };
                     canvas.text(font, text, rect, format, color);
                 };
-                /* Different sizes/bold weights center on slightly different
-                   baselines; nudge the small name up and the muted labels down
-                   so CPU/GPU, avg/max and the 13 px values share one line. */
-                put(font_small_bold_, who, name_x, name_col_width, DT_LEFT,
-                    theme.text, -s(1));
-                put(font_small_, L"avg", avg_label_x, avg_label_width, DT_LEFT,
-                    theme.text2, s(1));
+                put(font_metric_, who, name_x, name_col_width, DT_LEFT, theme.text);
+                put(font_body_, L"avg", avg_label_x, avg_label_width, DT_LEFT,
+                    theme.text2);
                 put(font_metric_, avg > 0 ? format_temperature(avg) : L"--",
                     avg_value_x, temp_slot_width, DT_RIGHT,
-                    avg > 0 ? theme.accent : theme.text2, 0);
-                put(font_small_, L"max", max_label_x, max_label_width, DT_LEFT,
-                    theme.text2, s(1));
+                    avg > 0 ? theme.text : theme.text2);
+                put(font_body_, L"max", max_label_x, max_label_width, DT_LEFT,
+                    theme.text2);
                 put(font_metric_, max > 0 ? format_temperature(max) : L"--",
                     max_value_x, temp_slot_width, DT_RIGHT,
-                    max > 0 ? theme.accent : theme.text2, 0);
+                    max > 0 ? theme.text : theme.text2);
             };
-            draw_temp_line(top + s(86), L"CPU", records.avg_cpu_temp_deci_c,
+            draw_temp_line(top + s(104), L"CPU", records.avg_cpu_temp_deci_c,
                            records.max_cpu_temp_deci_c);
-            draw_temp_line(top + s(102), L"GPU", records.avg_gpu_temp_deci_c,
+            draw_temp_line(top + s(128), L"GPU", records.avg_gpu_temp_deci_c,
                            records.max_gpu_temp_deci_c);
 
-            canvas.fill_rect(left, top + s(128), right, top + s(129),
+            canvas.fill_rect(left, top + s(156), right, top + s(157),
                              blend_color(theme.card, theme.border, 0.7));
 
             // Last 7 days activity chart.
-            RECT chart_title{ left, top + s(138), right - s(70), top + s(152) };
+            RECT chart_title{ left, top + s(164), right - s(70), top + s(180) };
             canvas.text(font_small_, L"Last 7 days", chart_title, DT_LEFT, theme.text2);
-            RECT chart_total{ left, top + s(138), right, top + s(152) };
+            RECT chart_total{ left, top + s(164), right, top + s(180) };
             canvas.text(font_small_, format_with_commas(records.week_actions),
                         chart_total, DT_CENTER, theme.text2);
 
             const int bar_gap = s(6);
             const int bar_width =
                 (width - bar_gap * (kRecordsActivityDays - 1)) / kRecordsActivityDays;
-            const int chart_top = top + s(160);
-            const int chart_bottom = top + s(238);
+            const int chart_top = top + s(188);
+            const int chart_bottom = top + s(320);
             int64_t max_actions = 0;
             for (int64_t value : records.daily_actions)
                 max_actions = std::max(max_actions, value);
@@ -1334,7 +1382,7 @@ void MainWindow::paint(HDC target, int width, int height)
                 }
                 const int weekday = std::clamp(
                     records.daily_weekdays[static_cast<size_t>(i)], 0, 6);
-                RECT day_rect{ x, top + s(240), x + bar_width, top + s(254) };
+                RECT day_rect{ x, top + s(324), x + bar_width, top + s(340) };
                 canvas.text(font_small_, kDayInitials[weekday], day_rect, DT_CENTER,
                             i == kRecordsActivityDays - 1 ? theme.text : theme.text2);
             }
@@ -1361,7 +1409,7 @@ void MainWindow::paint(HDC target, int width, int height)
                     s(160),
                     static_cast<int>(canvas.text_size(font_record_, peak_text).cx) + s(4));
                 RECT peak_value{ left, top + s(26), left + peak_width, top + s(74) };
-                canvas.text(font_record_, peak_text, peak_value, DT_LEFT, theme.accent);
+                canvas.text(font_record_, peak_text, peak_value, DT_LEFT, theme.text);
                 const int chart_left = right - s(206);
                 const int app_left = peak_value.right + s(8);
                 const int app_width = std::max(0, chart_left - s(14) - app_left);
@@ -1505,7 +1553,7 @@ void MainWindow::paint(HDC target, int width, int height)
                     canvas.text(font_small_, peak_text, peak_rect, DT_RIGHT, theme.text2);
                     RECT avg_rect{ peak_rect.left - s(98), rtop + s(25),
                                    peak_rect.left - s(10), rtop + s(45) };
-                    canvas.text(font_metric_, avg_text, avg_rect, DT_RIGHT, theme.accent);
+                    canvas.text(font_metric_, avg_text, avg_rect, DT_RIGHT, theme.text);
                 }
                 if (static_cast<int>(history.size()) > history_visible_rows_) {
                     const int track_x1 = rc_history_list_.right - s(14);
@@ -1576,7 +1624,7 @@ void MainWindow::paint(HDC target, int width, int height)
                                 std::to_wstring(record.peak_apm) + L"   10s " +
                                 std::to_wstring(record.peak_10s_apm) + L"   60s " +
                                 std::to_wstring(record.peak_60s_apm),
-                            metrics_rect, DT_LEFT, theme.accent);
+                            metrics_rect, DT_LEFT, theme.text);
                 auto temp_text = [&](int avg, int max) {
                     if (avg <= 0 && max <= 0)
                         return std::wstring(L"--");
@@ -1594,7 +1642,8 @@ void MainWindow::paint(HDC target, int width, int height)
         }
     }
 
-    RECT footer{ s(12), s(840), s(kLogicalWidth) - s(12), s(860) };
+    RECT footer{ s(kWindowMargin), s(kLogicalHeight - kWindowMargin - 16),
+                 s(kLogicalWidth - kWindowMargin), s(kLogicalHeight - kWindowMargin) };
     canvas.text(font_small_,
                 L"Hotkeys: Ctrl+Shift+O overlay  \u00B7  +R end session  \u00B7  +P pause  \u00B7  +C click-through",
                 footer, DT_CENTER, theme.text2);

@@ -21,7 +21,7 @@ class MainWindow {
 public:
     static const wchar_t* class_name();
     static constexpr int kLogicalWidth = 672;
-    static constexpr int kLogicalHeight = 872;
+    static constexpr int kLogicalHeight = 1000;
 
     void create(App* app, HINSTANCE instance);
     void destroy();
@@ -188,6 +188,7 @@ private:
     UiFont font_value_;
     UiFont font_hero_stat_;
     UiFont font_icons_;
+    UiFont font_icon_lg_;
 
     RECT rc_hero_{};
     RECT rc_graph_{};

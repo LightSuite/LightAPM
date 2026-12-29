@@ -1267,6 +1267,23 @@ int ux_main(FlowCtx& ctx)
                   mw.hit_test(rect_center(mw.rc_overlay_down_[kOverlayItemCount - 1])) ==
                       MainWindow::ID_NONE,
               "end-arrows-disabled-hit-none");
+    ctx.check(mw.rc_overlay_items_.left == mw.s(16) &&
+                  mw.rc_records_.right == mw.s(MainWindow::kLogicalWidth - 16) &&
+                  mw.rc_records_.top == mw.rc_overlay_items_.top &&
+                  mw.rc_records_.bottom == mw.rc_overlay_items_.bottom &&
+                  mw.rc_overlay_row_[0].bottom - mw.rc_overlay_row_[0].top == mw.s(28) &&
+                  mw.rc_overlay_items_.bottom -
+                          mw.rc_overlay_row_[kOverlayItemCount - 1].bottom >= mw.s(12) &&
+                  mw.rc_overlay_up_[0].right - mw.rc_overlay_up_[0].left == mw.s(28) &&
+                  mw.rc_overlay_up_[0].bottom - mw.rc_overlay_up_[0].top == mw.s(24) &&
+                  mw.rc_idle_timeout_.bottom - mw.rc_idle_timeout_.top == mw.s(32) &&
+                  mw.rc_idle_timeout_.right ==
+                      mw.rc_options_.left + mw.s(16) + mw.s(364) &&
+                  mw.rc_admin_.bottom - mw.rc_admin_.top == mw.s(32) &&
+                  mw.rc_admin_.right == mw.rc_options_.right - mw.s(16) &&
+                  mw.rc_clear_.bottom - mw.rc_clear_.top == mw.s(32) &&
+                  mw.rc_overlay_reset_.bottom - mw.rc_overlay_reset_.top == mw.s(32),
+              "polish-layout-metrics");
 
     // Settings rows: Keyboard / Mouse / Ignore injected toggle and back.
     mw.on_mouse_move(rect_center(mw.rc_toggle_[0]));
@@ -1528,7 +1545,7 @@ int ux_main(FlowCtx& ctx)
 
     // Options rows: stacked update + PawnIO actions (DEV walls keep
     // network/install inert while exercising the real handlers and painting).
-    const int inner_right = mw.rc_options_.right - mw.s(14);
+    const int inner_right = mw.rc_options_.right - mw.s(16);
     const bool system_rows_layout =
         mw.hit_test(rect_center(mw.rc_update_button_)) == MainWindow::ID_UPDATE_ACTION &&
         mw.hit_test(rect_center(mw.rc_sensor_action_)) != MainWindow::ID_SENSOR_ACTION &&
