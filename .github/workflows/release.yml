@@ -72,14 +72,26 @@ jobs:
           subject-path: |
             LightAPM-v*-win64.zip
             LightAPM-v*-Setup-win64.exe
-      - name: Create GitHub release
+      - name: Create or update GitHub release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = "${{ github.ref_name }}"
+          $repo = "${{ github.repository }}"
           $zip = Get-ChildItem 'LightAPM-v*-win64.zip' | Select-Object -First 1 -ExpandProperty Name
           $setup = Get-ChildItem 'LightAPM-v*-Setup-win64.exe' | Select-Object -First 1 -ExpandProperty Name
-          gh release create $tag $zip "$zip.sha256" $setup "$setup.sha256" --repo "${{ github.repository }}" --title "LightAPM $tag" --generate-notes
-          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+          if ($null -eq $zip -or $null -eq $setup) { throw 'Release artifacts not found' }
+          gh release view $tag --repo $repo *> $null
+          if ($LASTEXITCODE -eq 0) {
+              Write-Host "Release $tag already exists; updating title and replacing assets."
+              gh release edit $tag --repo $repo --title "LightAPM $tag"
+              if ($LASTEXITCODE -ne 0) { throw 'gh release edit failed' }
+              gh release upload $tag $zip "$zip.sha256" $setup "$setup.sha256" --repo $repo --clobber
+              if ($LASTEXITCODE -ne 0) { throw 'gh release upload failed' }
+          } else {
+              Write-Host "Release $tag not found; creating it."
+              gh release create $tag $zip "$zip.sha256" $setup "$setup.sha256" --repo $repo --title "LightAPM $tag" --generate-notes
+              if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+          }
