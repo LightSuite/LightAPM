@@ -40,8 +40,8 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | 10 overlay item toggle checkboxes (Fluent icon glyph check) | `ID_OVERLAY_TOGGLE_BASE + i` | tested `flow:main#05..11` (Keyboard/Mouse/Ignore-injected), `#30` (all items roundtrip), `flow:edge#09` (all disabled → Reset restores) |
 | Item up/down arrow buttons (Fluent chevron glyphs; disabled at ends) | `ID_OVERLAY_UP_BASE/DOWN_BASE + i` | tested `flow:main#03` (end disabled), `#31..33`; drag target reads shared layout RECTs `flow:main#34..36` |
 | Item drag-reorder (>4 px drop at target) + capture-loss cancel | `drag_overlay_*`, `move_overlay_item_to` | tested `flow:main#34..36`; pure `overlay_layout` `tests` |
-| Tracking checkboxes: Keyboard, Mouse clicks, Ignore injected | `ID_CHECK_KEYBOARD/MOUSE/INJECTED` | tested `flow:main#04..11` (double-click net-zero, press-drag cancel) |
-| Start with Windows checkbox (HKCU Run) | `ID_CHECK_STARTUP` | tested inert under DEV `flow:main#12`; real Run write = **NC** (DEV wall, user registry) |
+| Tracking toggles: Keyboard, Mouse clicks, Ignore injected | `ID_CHECK_KEYBOARD/MOUSE/INJECTED` | tested `flow:main#04..11` (double-click net-zero, press-drag cancel) |
+| Start with Windows toggle (HKCU Run) | `ID_CHECK_STARTUP` | tested inert under DEV `flow:main#12`; real Run write = **NC** (DEV wall, user registry) |
 | Idle auto-end cycle (30/60/90/120/180/300/600 s) | idle control | tested full wrap `flow:main#44`; session semantics pure `tests` |
 | Overlay opacity slider (35–100, snap, clamp, wheel/key inert, capture-loss) | `ID_SLIDER_OPACITY`, `DRAG_*` | tested `flow:main#37..43` |
 | Overlay scale slider (75–150, snap-5, clamp, capture-loss) | `ID_SLIDER_SCALE` | tested `flow:main#39..43` |

@@ -78,6 +78,10 @@ constexpr int kCardRadius = 12;
 constexpr int kControlRadius = 6;
 constexpr int kOptionRowHeight = 30;
 constexpr int kCheckBoxSize = 16;
+// On/off settings use Win11 toggle switches: 40x20 logical, right side of the
+// row, label left. The overlay item list keeps its own 16x16 checkboxes.
+constexpr int kToggleWidth = 40;
+constexpr int kToggleHeight = 20;
 constexpr int kButtonPaddingX = 16;
 // Updates & devices block: two compact stacked rows (update, PawnIO), each
 // with status text on the left and its own right-aligned adaptive action.
@@ -133,6 +137,42 @@ void draw_checkbox(Canvas& canvas, int dpi, const UiFont& icon_font, const Theme
         canvas.text(icon_font, L"\uE73E", RECT{ left, top, left + size, top + size },
                     DT_CENTER | DT_NOPREFIX, theme.on_accent);
     }
+}
+
+void draw_toggle(Canvas& canvas, int dpi, const Theme& theme, int left, int top,
+                 bool on, bool hover, bool pressed, bool disabled)
+{
+    const int width = MulDiv(kToggleWidth, dpi, 96);
+    const int height = MulDiv(kToggleHeight, dpi, 96);
+    const int radius = height / 2;
+    const bool enabled = !disabled;
+
+    COLORREF track_color, thumb_color;
+    if (disabled) {
+        track_color = blend_color(theme.card, theme.border, 0.5);
+        thumb_color = blend_color(theme.card, theme.text2, 0.5);
+    } else if (on) {
+        track_color = theme.accent;
+        thumb_color = theme.on_accent;
+    } else {
+        track_color = theme.track;
+        thumb_color = theme.thumb;
+    }
+    if (enabled && !on) {
+        if (pressed)
+            track_color = blend_color(track_color, RGB(0, 0, 0), 0.15);
+        else if (hover)
+            track_color = blend_color(track_color, theme.text2, 0.10);
+    }
+
+    // Track (rounded full-height bar). Focus (hover proxy) draws an accent
+    // edge; thumb is painted on top afterwards so it is never covered.
+    if (enabled && hover)
+        canvas.boxed(left, top, left + width, top + height, radius, track_color, theme.accent);
+    else
+        canvas.round_fill(left, top, left + width, top + height, radius, track_color);
+    const int thumb_x = on ? left + width - height : left;
+    canvas.round_fill(thumb_x, top, thumb_x + height, top + height, radius, thumb_color);
 }
 
 LONG outer_width(int dpi, int ui_dpi)
@@ -437,12 +477,22 @@ void MainWindow::layout()
         const int left_right = inner_x + s(292);
         const int column_width = (s(292) - s(8)) / 2;
         const int column_two_x = inner_x + column_width + s(8);
+        const int toggle_w = s(kToggleWidth);
+        const int toggle_h = s(kToggleHeight);
+        const int toggle_margin = s(6);
+        const int row_h = s(22);
         for (int i = 0; i < 4; ++i) {
             const int row = i / 2;
             const int column = i % 2;
             const int left = column == 0 ? inner_x : column_two_x;
             const int top = rc_options_.top + s(64) + row * s(26);
-            rc_check_[i] = { left, top, left + column_width, top + s(22) };
+            rc_check_[i] = { left, top, left + column_width, top + row_h };
+            // Toggle: 40x20 logical, right side of the row, label left.
+            // Single geometry shared by paint and hit-test.
+            const int toggle_right = rc_check_[i].right - toggle_margin;
+            const int toggle_top = top + (row_h - toggle_h) / 2;
+            rc_toggle_[i] = { toggle_right - toggle_w, toggle_top,
+                              toggle_right, toggle_top + toggle_h };
         }
         const int sliders_x = rc_options_.right - s(14) - s(230);
         const int sliders_right = rc_options_.right - s(14);
@@ -1009,15 +1059,17 @@ void MainWindow::paint(HDC target, int width, int height)
             { L"Start with Windows", ID_CHECK_STARTUP, app_->startup_enabled_live() },
         };
         for (int i = 0; i < 4; ++i) {
-            const RECT& row = rc_check_[i];
-            const int id = checks[i].id;
-            const int box = s(kCheckBoxSize);
-            const int box_x = row.left + s(2);
-            const int box_y = row.top + (row.bottom - row.top - box) / 2;
-            draw_checkbox(canvas, ui_dpi(), font_icons_, theme, box_x, box_y,
-                          checks[i].checked, hover_id_ == id);
-            RECT label{ box_x + box + s(8), row.top, row.right, row.bottom };
-            canvas.text(font_body_, checks[i].label, label, DT_LEFT, theme.text);
+            const int id = ID_CHECK_KEYBOARD + i;
+            const bool enabled = interactive_id(id);
+            const bool on = checks[i].checked;
+            const bool hover = enabled && hover_id_ == id;
+            const bool down = enabled && pressed_id_ == id;
+            draw_toggle(canvas, ui_dpi(), theme, rc_toggle_[i].left, rc_toggle_[i].top,
+                        on, hover, down, !enabled);
+            RECT label{ rc_check_[i].left, rc_check_[i].top,
+                        rc_toggle_[i].left - s(8), rc_check_[i].bottom };
+            canvas.text(font_body_, checks[i].label, label, DT_LEFT,
+                        enabled ? theme.text : blend_color(theme.text, theme.border, 0.5));
         }
 
         auto draw_slider = [&](int id, const RECT& track, const std::wstring& label,
@@ -1624,7 +1676,7 @@ int MainWindow::hit_test(POINT pt)
             return ID_OVERLAY_DOWN_BASE + i;
     }
     for (int i = 0; i < 4; ++i) {
-        if (point_in(rc_check_[i], pt))
+        if (point_in(rc_toggle_[i], pt))
             return ID_CHECK_KEYBOARD + i;
     }
     if (point_in(rc_admin_, pt) && interactive_id(ID_ADMIN))

@@ -8,7 +8,6 @@ Read `docs/agents/memory.md` first and update it at task close.
 **UI look**: read `windows_tools/UI-STANDARD.md` before any UI edit; it overrides older style wording.
 Known visual gaps (seen in screenshots; some captures were mid-edit: confirm in code, delete the line if already fixed, fix only when that view is in scope):
 - Main window text looks below the 12px minimum (records, options, hotkey footer): measure and apply the type ramp.
-- On/off options use checkboxes while the tray uses a toggle: use toggles for settings; keep checkboxes for the overlay item list.
 
 ## Purpose and architecture
 

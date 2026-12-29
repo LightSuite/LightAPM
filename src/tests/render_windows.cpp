@@ -1243,9 +1243,9 @@ int ux_main(FlowCtx& ctx)
                   mw.hit_test(rect_center(mw.rc_overlay_box_)) == MainWindow::ID_OVERLAY_BOX &&
                   mw.hit_test(rect_center(mw.rc_click_through_)) ==
                       MainWindow::ID_CLICK_THROUGH &&
-                  mw.hit_test(rect_center(mw.rc_check_[0])) ==
+                  mw.hit_test(rect_center(mw.rc_toggle_[0])) ==
                       MainWindow::ID_CHECK_KEYBOARD &&
-                  mw.hit_test(rect_center(mw.rc_check_[3])) ==
+                  mw.hit_test(rect_center(mw.rc_toggle_[3])) ==
                       MainWindow::ID_CHECK_STARTUP &&
                   mw.hit_test(rect_center(mw.rc_idle_timeout_)) ==
                       MainWindow::ID_IDLE_TIMEOUT &&
@@ -1269,37 +1269,37 @@ int ux_main(FlowCtx& ctx)
               "end-arrows-disabled-hit-none");
 
     // Settings rows: Keyboard / Mouse / Ignore injected toggle and back.
-    mw.on_mouse_move(rect_center(mw.rc_check_[0]));
+    mw.on_mouse_move(rect_center(mw.rc_toggle_[0]));
     ctx.check(mw.hover_id_ == MainWindow::ID_CHECK_KEYBOARD, "hover-keyboard");
     const bool kb0 = app.settings().count_keyboard;
-    main_click_rect(mw, mw.rc_check_[0]);
+    main_click_rect(mw, mw.rc_toggle_[0]);
     ctx.check(app.settings().count_keyboard == !kb0 && mw.pressed_id_ == MainWindow::ID_NONE,
               "click-keyboard-off");
-    main_click_rect(mw, mw.rc_check_[0]);
+    main_click_rect(mw, mw.rc_toggle_[0]);
     ctx.check(app.settings().count_keyboard == kb0, "double-click-keyboard-net-zero");
 
     const bool mouse0 = app.settings().count_mouse;
-    main_press(mw, rect_center(mw.rc_check_[1]));
+    main_press(mw, rect_center(mw.rc_toggle_[1]));
     mw.on_mouse_move(POINT{ mw.s(5), mw.s(5) });
     main_release(mw, POINT{ mw.s(5), mw.s(5) });
     ctx.check(app.settings().count_mouse == mouse0 && mw.pressed_id_ == MainWindow::ID_NONE,
               "press-drag-off-release-no-activate");
-    main_click_rect(mw, mw.rc_check_[1]);
+    main_click_rect(mw, mw.rc_toggle_[1]);
     ctx.check(app.settings().count_mouse == !mouse0, "click-mouse-off");
-    main_click_rect(mw, mw.rc_check_[1]);
+    main_click_rect(mw, mw.rc_toggle_[1]);
     ctx.check(app.settings().count_mouse == mouse0, "click-mouse-back");
 
     const bool inj0 = app.settings().ignore_injected;
-    main_click_rect(mw, mw.rc_check_[2]);
+    main_click_rect(mw, mw.rc_toggle_[2]);
     ctx.check(app.settings().ignore_injected == !inj0, "click-ignore-injected-off");
-    main_click_rect(mw, mw.rc_check_[2]);
+    main_click_rect(mw, mw.rc_toggle_[2]);
     ctx.check(app.settings().ignore_injected == inj0, "click-ignore-injected-back");
 
     // Startup row: DEV guard makes the handler a safe no-op (no HKCU write).
-    main_click_rect(mw, mw.rc_check_[3]);
+    main_click_rect(mw, mw.rc_toggle_[3]);
     ctx.check(!app.startup_enabled_live() && !app.startup_cache_ &&
                   mw.pressed_id_ == MainWindow::ID_NONE &&
-                  mw.hit_test(rect_center(mw.rc_check_[3])) == MainWindow::ID_CHECK_STARTUP,
+                  mw.hit_test(rect_center(mw.rc_toggle_[3])) == MainWindow::ID_CHECK_STARTUP,
               "startup-click-inert-in-dev");
 
     // Overlay buttons: click-through, box, anchor cycle, show/hide.
@@ -1581,7 +1581,7 @@ int ux_main(FlowCtx& ctx)
 
     // Right-click on the main window: no handler, no state change.
     const AppSettings before_rc = app.settings();
-    mw.handle(WM_RBUTTONUP, 0, lparam_pt(rect_center(mw.rc_check_[0])));
+    mw.handle(WM_RBUTTONUP, 0, lparam_pt(rect_center(mw.rc_toggle_[0])));
     ctx.check(app.settings().overlay_opacity == before_rc.overlay_opacity &&
                   app.settings().overlay_layout == before_rc.overlay_layout,
               "right-click-main-noop");
@@ -1792,7 +1792,7 @@ int ux_edge(FlowCtx& ctx)
                   app.history().empty(),
               "empty-state-zero");
     ctx.check(mw.hit_test(rect_center(mw.rc_clear_)) == MainWindow::ID_NONE &&
-                  mw.hit_test(rect_center(mw.rc_check_[0])) ==
+                  mw.hit_test(rect_center(mw.rc_toggle_[0])) ==
                       MainWindow::ID_CHECK_KEYBOARD &&
                   mw.hit_test(rect_center(mw.rc_overlay_)) == MainWindow::ID_OVERLAY,
               "empty-hit-map");
@@ -1871,7 +1871,7 @@ int ux_edge(FlowCtx& ctx)
                   app.settings().session_idle_seconds == kSessionIdleSecondsMax &&
                   app.hardware().cpu_temp_deci_c == 1000,
               "extreme-main-state");
-    ctx.check(mw.hit_test(rect_center(mw.rc_check_[3])) == MainWindow::ID_CHECK_STARTUP &&
+    ctx.check(mw.hit_test(rect_center(mw.rc_toggle_[3])) == MainWindow::ID_CHECK_STARTUP &&
                   mw.hit_test(rect_center(mw.rc_overlay_)) == MainWindow::ID_OVERLAY,
               "extreme-main-hit-map");
 

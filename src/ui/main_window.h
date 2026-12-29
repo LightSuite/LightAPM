@@ -209,6 +209,10 @@ private:
     RECT rc_records_{};
     RECT rc_clear_{};
     RECT rc_check_[4]{};
+    // Toggle geometry (40x20 logical, right side of the row, label left).
+    // Single source of truth shared by paint and hit-test for the 4 on/off
+    // settings rows; computed in layout() from rc_check_[].
+    RECT rc_toggle_[4]{};
     RECT rc_opacity_track_{};
     RECT rc_scale_track_{};
     RECT rc_opacity_hit_{};
