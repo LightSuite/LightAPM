@@ -72,6 +72,7 @@ Theme make_fake_theme(bool dark)
         t.good = RGB(52, 211, 153);
         t.warn = RGB(251, 191, 36);
         t.bad = RGB(248, 113, 113);
+        t.on_bad = RGB(16, 16, 16);
     } else {
         t.bg = RGB(243, 243, 243);
         t.card = RGB(251, 251, 251);
@@ -88,6 +89,7 @@ Theme make_fake_theme(bool dark)
         t.good = RGB(5, 150, 105);
         t.warn = RGB(180, 83, 9);
         t.bad = RGB(185, 28, 28);
+        t.on_bad = RGB(255, 255, 255);
     }
     return t;
 }

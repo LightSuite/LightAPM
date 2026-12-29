@@ -14,6 +14,7 @@
 #include <shlobj.h>
 
 #include "app_version.h"
+#include "dialog.h"
 #include "fps_monitor.h"
 #include "fps_task.h"
 #include "format.h"
@@ -297,9 +298,9 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
     if (apm_dev_mode()) {
         hooks_started_ = false;
     } else if (!input_hook_start(&input_queue_)) {
-        MessageBoxW(nullptr,
-                    L"LightAPM could not install the global keyboard and mouse hooks.",
-                    L"LightAPM", MB_ICONERROR | MB_OK);
+        show_dialog_alert(nullptr, L"LightAPM",
+                          L"LightAPM could not install the global keyboard and mouse hooks.",
+                          DialogKind::Error);
         return false;
     } else {
         hooks_started_ = true;
@@ -406,8 +407,8 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
         } else if (settings_.overlay_visible && !start_minimized_ && !silent_) {
             const DWORD error = fps_monitor_last_error();
             const std::wstring message = fps_start_error_text(error);
-            MessageBoxW(main_window_.hwnd(), message.c_str(), L"LightAPM",
-                        MB_ICONERROR | MB_OK);
+            show_dialog_alert(main_window_.hwnd(), L"LightAPM", message.c_str(),
+                              DialogKind::Error);
             overlay_layout_set_enabled(settings_.overlay_layout, OverlayItem::Fps, false);
             save_settings_now();
         }
@@ -1101,10 +1102,10 @@ void App::install_cpu_sensor_driver()
     if (apm_dev_mode())
         return;
     if (!pawnio_cpu_supported()) {
-        MessageBoxW(main_window_.hwnd(),
-                    L"This processor does not have a supported PawnIO CPU temperature sensor "
-                    L"(AMD Zen and Intel are supported).",
-                    L"LightAPM - CPU sensor", MB_ICONINFORMATION | MB_OK);
+        show_dialog_alert(main_window_.hwnd(), L"LightAPM - CPU sensor",
+                          L"This processor does not have a supported PawnIO CPU temperature sensor "
+                          L"(AMD Zen and Intel are supported).",
+                          DialogKind::Info);
         return;
     }
     if (elevated_) {
@@ -1118,15 +1119,15 @@ void App::install_cpu_sensor_driver()
         const bool ok = pawnio_driver_ready() ? pawnio_repair_driver(&error)
                                               : pawnio_install_driver(&error);
         if (ok) {
-            MessageBoxW(main_window_.hwnd(),
-                        L"The PawnIO CPU sensor driver is ready. CPU temperature will appear "
-                        L"in a few seconds.",
-                        L"LightAPM - CPU sensor", MB_ICONINFORMATION | MB_OK);
+            show_dialog_alert(main_window_.hwnd(), L"LightAPM - CPU sensor",
+                              L"The PawnIO CPU sensor driver is ready. CPU temperature will appear "
+                              L"in a few seconds.",
+                              DialogKind::Info);
         } else {
             const std::wstring message =
                 error.empty() ? L"PawnIO could not be installed." : error;
-            MessageBoxW(main_window_.hwnd(), message.c_str(), L"LightAPM - CPU sensor",
-                        MB_ICONWARNING | MB_OK);
+            show_dialog_alert(main_window_.hwnd(), L"LightAPM - CPU sensor", message.c_str(),
+                              DialogKind::Warning);
         }
         refresh_sensor_status();
         if (main_window_.hwnd())
@@ -1150,8 +1151,8 @@ void App::install_cpu_sensor_driver()
         const std::wstring message =
             L"LightAPM could not relaunch as administrator to install the CPU sensor driver "
             L"(Windows error " + std::to_wstring(error) + L").";
-        MessageBoxW(main_window_.hwnd(), message.c_str(), L"LightAPM - CPU sensor",
-                    MB_ICONERROR | MB_OK);
+        show_dialog_alert(main_window_.hwnd(), L"LightAPM - CPU sensor", message.c_str(),
+                          DialogKind::Error);
     }
 }
 
@@ -1569,7 +1570,7 @@ void App::run_as_admin()
         const std::wstring message =
             L"LightAPM could not relaunch as administrator (Windows error " +
             std::to_wstring(error) + L").";
-        MessageBoxW(main_window_.hwnd(), message.c_str(), L"LightAPM", MB_ICONERROR | MB_OK);
+        show_dialog_alert(main_window_.hwnd(), L"LightAPM", message.c_str(), DialogKind::Error);
     }
 }
 
@@ -1577,14 +1578,14 @@ bool App::confirm_relaunch_as_admin()
 {
     if (apm_dev_mode())
         return false;
-    const int choice = MessageBoxW(
-        main_window_.hwnd(),
+    const bool confirmed = show_dialog_confirm(
+        main_window_.hwnd(), L"LightAPM - FPS counter",
         L"LightAPM reads the frame rate with Windows ETW, the same method PresentMon uses, "
         L"without injecting into games.\n\n"
         L"Windows requires administrator permissions for this. "
         L"Relaunch LightAPM as administrator now?",
-        L"LightAPM - FPS counter", MB_ICONINFORMATION | MB_OKCANCEL | MB_DEFBUTTON1);
-    if (choice != IDOK)
+        DialogKind::Info, L"Relaunch as administrator");
+    if (!confirmed)
         return false;
 
     DWORD error = 0;
@@ -1593,7 +1594,7 @@ bool App::confirm_relaunch_as_admin()
     if (error != ERROR_CANCELLED) {
         const std::wstring message = L"LightAPM could not relaunch as administrator (Windows error " +
                                      std::to_wstring(error) + L").";
-        MessageBoxW(main_window_.hwnd(), message.c_str(), L"LightAPM", MB_ICONERROR | MB_OK);
+        show_dialog_alert(main_window_.hwnd(), L"LightAPM", message.c_str(), DialogKind::Error);
     }
     return false;
 }
@@ -1652,7 +1653,8 @@ void App::set_overlay_item_enabled(OverlayItem item, bool enabled)
             }
         } else {
             const std::wstring message = fps_start_error_text(error);
-            MessageBoxW(main_window_.hwnd(), message.c_str(), L"LightAPM", MB_ICONERROR | MB_OK);
+            show_dialog_alert(main_window_.hwnd(), L"LightAPM", message.c_str(),
+                              DialogKind::Error);
         }
         overlay_layout_set_enabled(settings_.overlay_layout, OverlayItem::Fps, false);
         save_settings_now();

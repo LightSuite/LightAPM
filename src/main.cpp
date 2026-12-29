@@ -13,6 +13,7 @@
 #include <gdiplus.h>
 
 #include "app.h"
+#include "dialog.h"
 #include "main_window.h"
 #include "pawnio_sensor.h"
 #include "text.h"
@@ -125,10 +126,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         // resolved must abort here, never fall back to the installed app's
         // %APPDATA%/%LOCALAPPDATA% data.
         if (!dev_paths_resolve()) {
-            MessageBoxW(nullptr,
-                        L"LightAPM DEV could not resolve its isolated data folders. "
-                        L"Aborting instead of touching the installed app's data.",
-                        L"LightAPM DEV", MB_ICONERROR | MB_OK);
+            show_dialog_alert(nullptr, L"LightAPM DEV",
+                              L"LightAPM DEV could not resolve its isolated data folders. "
+                              L"Aborting instead of touching the installed app's data.",
+                              DialogKind::Error);
             return 1;
         }
     }
@@ -169,10 +170,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     for (int attempt = 0; attempt < mutex_attempts; ++attempt) {
         mutex = CreateMutexW(nullptr, TRUE, apm_mutex_name());
         if (dev_mode && !mutex) {
-            MessageBoxW(nullptr,
-                        L"LightAPM DEV could not create its single-instance mutex. "
-                        L"Aborting instead of risking the installed app's instance.",
-                        L"LightAPM DEV", MB_ICONERROR | MB_OK);
+            show_dialog_alert(nullptr, L"LightAPM DEV",
+                              L"LightAPM DEV could not create its single-instance mutex. "
+                              L"Aborting instead of risking the installed app's instance.",
+                              DialogKind::Error);
             return 1;
         }
         already_running = mutex && GetLastError() == ERROR_ALREADY_EXISTS;
@@ -202,16 +203,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) {
-        MessageBoxW(nullptr, L"LightAPM could not initialize GDI+.", L"LightAPM",
-                    MB_ICONERROR | MB_OK);
+        show_dialog_alert(nullptr, L"LightAPM", L"LightAPM could not initialize GDI+.",
+                          DialogKind::Error);
         if (mutex)
             CloseHandle(mutex);
         return 1;
     }
 
     if (!text_init()) {
-        MessageBoxW(nullptr, L"LightAPM could not initialize DirectWrite text rendering.",
-                    L"LightAPM", MB_ICONERROR | MB_OK);
+        show_dialog_alert(nullptr, L"LightAPM",
+                          L"LightAPM could not initialize DirectWrite text rendering.",
+                          DialogKind::Error);
         Gdiplus::GdiplusShutdown(token);
         if (mutex) {
             ReleaseMutex(mutex);

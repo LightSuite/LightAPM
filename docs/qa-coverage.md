@@ -37,8 +37,8 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | `Anchor: <anchor>` cycle (TL/TR/BL/BR, skips Free) | `ID_ANCHOR` | tested `flow:main#18..21` |
 | `Hide overlay` / `Show overlay` | `ID_OVERLAY` | tested `flow:main#22`, `#25`, `flow:jump#02..06`; FPS item toggled only while hidden `flow:main#23..24` |
 | Overlay items Reset | `ID_OVERLAY_RESET` | tested `flow:main#48`, `flow:edge#10` |
-| 10 overlay item toggle checkboxes | `ID_OVERLAY_TOGGLE_BASE + i` | tested `flow:main#05..11` (Keyboard/Mouse/Ignore-injected), `#30` (all items roundtrip), `flow:edge#09` (all disabled → Reset restores) |
-| Item up/down arrow buttons (disabled at ends) | `ID_OVERLAY_UP_BASE/DOWN_BASE + i` | tested `flow:main#03` (end disabled), `#31..33` |
+| 10 overlay item toggle checkboxes (Fluent icon glyph check) | `ID_OVERLAY_TOGGLE_BASE + i` | tested `flow:main#05..11` (Keyboard/Mouse/Ignore-injected), `#30` (all items roundtrip), `flow:edge#09` (all disabled → Reset restores) |
+| Item up/down arrow buttons (Fluent chevron glyphs; disabled at ends) | `ID_OVERLAY_UP_BASE/DOWN_BASE + i` | tested `flow:main#03` (end disabled), `#31..33`; drag target reads shared layout RECTs `flow:main#34..36` |
 | Item drag-reorder (>4 px drop at target) + capture-loss cancel | `drag_overlay_*`, `move_overlay_item_to` | tested `flow:main#34..36`; pure `overlay_layout` `tests` |
 | Tracking checkboxes: Keyboard, Mouse clicks, Ignore injected | `ID_CHECK_KEYBOARD/MOUSE/INJECTED` | tested `flow:main#04..11` (double-click net-zero, press-drag cancel) |
 | Start with Windows checkbox (HKCU Run) | `ID_CHECK_STARTUP` | tested inert under DEV `flow:main#12`; real Run write = **NC** (DEV wall, user registry) |
@@ -114,22 +114,23 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | LightLink publish/commands | `platform/lightlink.*` | **NC** (IPC/other app) |
 | DEV identity + fail-closed isolation + walls | `platform/util.*`, `app.cpp` | tested `tests` (`test_dev_identity`, 460 checks total); flows run in DEV (`apm_set_dev_mode(true)`) |
 | Theme follows Windows (no theme switch/LIVE pill) | `theme.cpp` | NC live theme change; renders cover light/dark 96/144 |
+| Blocking alerts/confirmations (native `TaskDialogIndirect`, ComCtl32 6.0 manifest) | `ui/dialog.h`, `app.cpp`, `main.cpp`, `setup.cpp` | **NC** (modal native dialog; harness has no modal pump; DEV blocks relaunch/PawnIO paths) |
 | Start-with-Windows Run key | `storage.*` | **NC** (user registry; DEV wall); checkbox inert in DEV tested `flow:main#12` |
 
 ## 6. Setup / installer (`src\setup\setup.cpp`, separate `LightAPM-Setup.exe`)
 
 | Surface | Code | Status |
 |---|---|---|
-| Installer wizard pages, SYSTEM CHECK, Done, uninstall confirm/done, shortcuts option | `src\setup\setup.*` | **pending** (no windowless render/flow harness for the setup exe; `render_windows.cpp` covers main/overlay/tray only) |
+| Installer wizard pages, SYSTEM CHECK, Done, uninstall confirm/done, shortcuts option, PerMonitorV2 `WM_DPICHANGED` rescale | `src\setup\setup.*` | **pending** (no windowless render/flow harness for the setup exe; `render_windows.cpp` covers main/overlay/tray only) |
 | Real elevated install/uninstall (UAC, HKLM, task, shortcuts, payload, `--remove-data`, unattended self-elevation, COM task creation + fixed-path validation, PawnIO `--install-driver`, all-users shortcuts) | `setup.cpp`, `scripts\test_installer.ps1` | **NC** in automated harness; manual local acceptance verified clean old v1.10.4 install -> v1.11.0 update (hash matched, public shortcuts, task Highest, PawnIO 2.2.0.0) |
 | Static runtime link guard (`-static`, no libwinpthread/libgcc/libstdc++ imports) | `scripts\build-incremental.ps1` | build-time gate `Assert-NoDynamicRuntimeDlls` on app/tests/render/setup |
 
 ## 7. Summary counts (surface rows above)
 
-- rows: 69 (5 pixel-only rows)
+- rows: 70 (5 pixel-only rows)
 - tested: 42
 - fails: 0
-- NC: 25
+- NC: 26
 - pending: 2
 (rows whose Status includes tested / NC / pending; a row can list both a tested part and an NC part)
 

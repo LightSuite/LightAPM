@@ -120,8 +120,8 @@ UpdateButtonView update_button_view(const App& app)
     }
 }
 
-void draw_checkbox(Canvas& canvas, int dpi, const Theme& theme, int left, int top, bool checked,
-                   bool hover)
+void draw_checkbox(Canvas& canvas, int dpi, const UiFont& icon_font, const Theme& theme,
+                   int left, int top, bool checked, bool hover)
 {
     const int size = MulDiv(kCheckBoxSize, dpi, 96);
     const COLORREF fill = checked ? theme.accent : (hover ? theme.hover : theme.control);
@@ -130,15 +130,8 @@ void draw_checkbox(Canvas& canvas, int dpi, const Theme& theme, int left, int to
                 : (hover ? blend_color(theme.border, theme.text2, 0.45) : theme.border);
     canvas.boxed(left, top, left + size, top + size, MulDiv(4, dpi, 96), fill, edge);
     if (checked) {
-        canvas.sync_gdi();
-        const int thickness = std::max(1, MulDiv(2, dpi, 96));
-        HPEN pen = CreatePen(PS_SOLID, thickness, theme.on_accent);
-        HGDIOBJ old_pen = SelectObject(canvas.dc(), pen);
-        MoveToEx(canvas.dc(), left + size * 3 / 16, top + size * 8 / 16, nullptr);
-        LineTo(canvas.dc(), left + size * 6 / 16, top + size * 11 / 16);
-        LineTo(canvas.dc(), left + size * 12 / 16, top + size * 4 / 16);
-        SelectObject(canvas.dc(), old_pen);
-        DeleteObject(pen);
+        canvas.text(icon_font, L"\uE73E", RECT{ left, top, left + size, top + size },
+                    DT_CENTER | DT_NOPREFIX, theme.on_accent);
     }
 }
 
@@ -325,6 +318,7 @@ void MainWindow::destroy_fonts()
     font_button_ = UiFont{};
     font_value_ = UiFont{};
     font_hero_stat_ = UiFont{};
+    font_icons_ = UiFont{};
 }
 
 void MainWindow::recreate_fonts()
@@ -344,6 +338,7 @@ void MainWindow::recreate_fonts()
     font_button_ = make_ui_font(13, 600, body, ui_dpi());
     font_value_ = make_ui_font(19, 600, body, ui_dpi());
     font_hero_stat_ = make_ui_font(26, 600, body, ui_dpi());
+    font_icons_ = make_icon_font(10, ui_dpi());
 }
 
 void MainWindow::show()
@@ -928,7 +923,8 @@ void MainWindow::paint(HDC target, int width, int height)
             const int box = s(kCheckBoxSize);
             const int box_x = row.left + s(2);
             const int box_y = row.top + (row.bottom - row.top - box) / 2;
-            draw_checkbox(canvas, ui_dpi(), theme, box_x, box_y, enabled, toggle_hover);
+            draw_checkbox(canvas, ui_dpi(), font_icons_, theme, box_x, box_y, enabled,
+                          toggle_hover);
             RECT number_rect{ row.left + s(22), row.top, row.left + s(38), row.bottom };
             canvas.text(font_small_, std::to_wstring(i + 1), number_rect, DT_RIGHT, theme.text2);
             RECT label{ row.left + s(44), row.top, rc_overlay_up_[i].left - s(4), row.bottom };
@@ -947,10 +943,10 @@ void MainWindow::paint(HDC target, int width, int height)
                 const COLORREF glyph_color =
                     can_move ? theme.text : blend_color(theme.card, theme.text2, 0.45);
                 canvas.boxed(rect.left, rect.top, rect.right, rect.bottom, s(5), fill, edge);
-                canvas.text(font_small_bold_, glyph, rect, DT_CENTER, glyph_color);
+                canvas.text(font_icons_, glyph, rect, DT_CENTER | DT_NOPREFIX, glyph_color);
             };
-            draw_arrow(rc_overlay_up_[i], ID_OVERLAY_UP_BASE + i, L"\u25B2", i > 0);
-            draw_arrow(rc_overlay_down_[i], ID_OVERLAY_DOWN_BASE + i, L"\u25BC",
+            draw_arrow(rc_overlay_up_[i], ID_OVERLAY_UP_BASE + i, L"\uE70E", i > 0);
+            draw_arrow(rc_overlay_down_[i], ID_OVERLAY_DOWN_BASE + i, L"\uE70D",
                        i + 1 < kOverlayItemCount);
         }
         if (drag_overlay_active_ && drag_overlay_index_ >= 0 &&
@@ -1018,8 +1014,8 @@ void MainWindow::paint(HDC target, int width, int height)
             const int box = s(kCheckBoxSize);
             const int box_x = row.left + s(2);
             const int box_y = row.top + (row.bottom - row.top - box) / 2;
-            draw_checkbox(canvas, ui_dpi(), theme, box_x, box_y, checks[i].checked,
-                          hover_id_ == id);
+            draw_checkbox(canvas, ui_dpi(), font_icons_, theme, box_x, box_y,
+                          checks[i].checked, hover_id_ == id);
             RECT label{ box_x + box + s(8), row.top, row.right, row.bottom };
             canvas.text(font_body_, checks[i].label, label, DT_LEFT, theme.text);
         }
@@ -1728,8 +1724,10 @@ void MainWindow::on_mouse_move(POINT pt)
             std::abs(pt.y - drag_overlay_start_y_) >= std::max(2, s(4)))
             drag_overlay_active_ = true;
         if (drag_overlay_active_) {
-            const int rows_top = rc_overlay_items_.top + s(42);
-            const int pitch = std::max(1, s(22));
+            // Read the shared layout RECTs instead of duplicating row geometry.
+            const int rows_top = rc_overlay_row_[0].top;
+            const int pitch = std::max(
+                1, static_cast<int>(rc_overlay_row_[1].top - rc_overlay_row_[0].top));
             const int row = static_cast<int>((pt.y - rows_top) / pitch);
             const int target = std::clamp(row, 0, kOverlayItemCount - 1);
             if (target != drag_overlay_target_) {

@@ -38,6 +38,7 @@
 #include <taskschd.h>
 
 #include "app_version.h"
+#include "dialog.h"
 #include "gfx.h"
 #include "text.h"
 #include "theme.h"
@@ -1267,8 +1268,7 @@ void paint_setup_dc(SetupState& st, HDC dc, int w, int h)
                                 : danger ? (hover ? blend_color(st.theme.bad, st.theme.text, 0.12) : st.theme.bad)
                                          : (hover ? st.theme.hover : st.theme.control);
         COLORREF edge = primary || danger ? fill : st.theme.border;
-        COLORREF fg = primary ? st.theme.on_accent : danger ? (st.theme.dark ? RGB(0, 0, 0) : RGB(255, 255, 255))
-                                                             : st.theme.text;
+        COLORREF fg = primary ? st.theme.on_accent : danger ? st.theme.on_bad : st.theme.text;
         if (!enabled) {
             fill = st.theme.control;
             edge = st.theme.border;
@@ -1459,6 +1459,25 @@ LRESULT CALLBACK setup_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    case WM_DPICHANGED: {
+        const int new_dpi = static_cast<int>(HIWORD(wparam));
+        st->dpi = new_dpi < 96 ? 96 : new_dpi;
+        st->fonts = make_setup_fonts(st->dpi);
+        if (st->icon)
+            DestroyIcon(st->icon);
+        st->icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
+                                                 MAKEINTRESOURCEW(101), IMAGE_ICON,
+                                                 st->s(44), st->s(44), LR_DEFAULTCOLOR));
+        const RECT* suggested = reinterpret_cast<const RECT*>(lparam);
+        if (suggested) {
+            SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
+                         suggested->right - suggested->left,
+                         suggested->bottom - suggested->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
     case WM_MOUSEMOVE: {
         POINT pt{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
         auto in = [&](RECT r) { return pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom; };
@@ -1704,7 +1723,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         if (ok && g_opt.launch_after_install && !g_opt.no_launch)
             launch_app_unelevated(join_ws(dir, L"LightAPM.exe"));
         if (!ok && g_opt.launch_after_install)
-            MessageBoxW(nullptr, status.c_str(), L"LightAPM Setup", MB_ICONERROR | MB_OK);
+            show_dialog_alert(nullptr, L"LightAPM Setup", status.c_str(), DialogKind::Error);
         return ok ? 0 : 1;
     }
 

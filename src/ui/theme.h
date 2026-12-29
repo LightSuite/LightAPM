@@ -23,6 +23,7 @@ struct Theme {
     COLORREF good = RGB(52, 211, 153);
     COLORREF warn = RGB(251, 191, 36);
     COLORREF bad = RGB(185, 28, 28);
+    COLORREF on_bad = RGB(255, 255, 255);
 };
 
 // Always follows the user's Windows light/dark setting and accent colour.

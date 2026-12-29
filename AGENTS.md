@@ -3,6 +3,13 @@
 Extends global (`~/.config/opencode/AGENTS.md`) and workspace (`windows_tools/AGENTS.md`).
 Read `docs/agents/memory.md` first and update it at task close.
 
+## UI look (mandatory)
+
+**UI look**: read `windows_tools/UI-STANDARD.md` before any UI edit; it overrides older style wording.
+Known visual gaps (seen in screenshots; some captures were mid-edit: confirm in code, delete the line if already fixed, fix only when that view is in scope):
+- Main window text looks below the 12px minimum (records, options, hotkey footer): measure and apply the type ramp.
+- On/off options use checkboxes while the tray uses a toggle: use toggles for settings; keep checkboxes for the overlay item list.
+
 ## Purpose and architecture
 
 - Native Win32 C++17 HUD for APM/FPS/sensors; no API hooks or injection; portable.
@@ -35,8 +42,7 @@ Read `docs/agents/memory.md` first and update it at task close.
   never `all`) and inspect the PNG; run at most ONE targeted `--flows ... <flow>`. Read only
   summary/FAIL lines (`UX_DONE`/`UX_ALL_DONE`/FAIL); do not rerun full matrices or flows
   without a code change; final `release-local` once. Keep paint and hit-test on shared
-  geometry constants, size buttons from measured text + padding, and match LightAPO Settings
-  style; no extra icons or ad-hoc styles.
+  geometry constants, size buttons from measured text + padding, and follow `UI-STANDARD.md`; no extra icons or ad-hoc styles.
 
 ## DEV sandbox and safety
 

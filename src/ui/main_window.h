@@ -187,6 +187,7 @@ private:
     UiFont font_button_;
     UiFont font_value_;
     UiFont font_hero_stat_;
+    UiFont font_icons_;
 
     RECT rc_hero_{};
     RECT rc_graph_{};

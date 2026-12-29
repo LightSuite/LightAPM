@@ -98,6 +98,7 @@ Theme load_theme()
     // Text/icon color on top of the accent follows its luminance (white on
     // dark accents, near-black on light accents).
     theme.on_accent = color_luminance(theme.accent) > 0.55 ? RGB(16, 16, 16) : RGB(255, 255, 255);
+    theme.on_bad = color_luminance(theme.bad) > 0.55 ? RGB(16, 16, 16) : RGB(255, 255, 255);
     return theme;
 }
 

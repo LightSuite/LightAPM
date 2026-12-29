@@ -3,6 +3,7 @@
 Floating memory: newest entries first. Format: `date | user intent | summary of work done | commit`.
 Keep at most 30 entries; archive older entries under `docs/agents/history/`.
 
+- 2026-12-29 | UI/native-rules pilot audit (v1.11.2) | Added native TaskDialogIndirect helpers (`ui/dialog.h`) + Common Controls 6.0 manifests, replacing `MessageBoxW` in app/main/setup; setup `WM_DPICHANGED` + `theme.on_bad`; main-window Fluent icon glyphs (checkbox/arrows) and drag target from layout RECTs; TEST_OK 486, render 52/0, flow main 54/0, release-local + installed hash/PID verified | pending
 - 2026-12-29 | Idempotent Release workflow publish | `release.yml` now checks `gh release view`; existing release is updated (`edit` title + `upload --clobber`), otherwise created with generated notes; moved v1.11.1 tag to fix commit (rerun replays original SHA), Release run green, release republished, 4 assets + SHA-256 verified | 9573042
 - 2026-12-29 | Resolution-adaptive main window layout (v1.11.1) | Added core `resolve_ui_dpi` (drives effective UI DPI/fonts/geometry from real monitor DPI + work area, honoring OS scaling, growing on 2K/4K, clamped to fit 1080p/768p notebooks); `MainWindow` resyncs on DPI, display, work-area and monitor changes; released v1.11.1 | v1.11.1
 - 2026-12-28 | v1.11.0 public release | Release build/tests/package + publish v1.11.0 assets | pending
