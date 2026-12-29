@@ -3,6 +3,7 @@
 Floating memory: newest entries first. Format: `date | user intent | summary of work done | commit`.
 Keep at most 30 entries; archive older entries under `docs/agents/history/`.
 
+- 2026-12-29 | v1.11.3 public release | Release build/tests/harness (TEST_OK 488, render 52/0, flows 15/0), release-local package + installed hash/PID verified, tag/release pushed | pending
 - 2026-12-29 | Main window visual polish | 672x1000 logical, 16px card padding/titles + overlay/records equal cards (overlay rows 28, arrows 28x24), Records full process name + aligned temp columns, admin status icon+text, idle 32px dropdown, subtle Reset/Clear, normal text values, 12px caption min, activity graph from left edge; TEST_OK 488/BUILD_OK, flow main 55/0, ui-lint unchanged 2 preexisting | pending
 - 2026-12-29 | Settings toggles layout fix | Widened main window 600->672 logical (tracking column 292->364, two 178 columns) so labels never collide with the 40px toggles; thumb shrunk to 12px centered (4px pad) matching LightAPO; render main light-96 inspected; TEST_OK 486/BUILD_OK | pending
 - 2026-12-29 | Settings: toggles for on/off options | Converted the 4 on/off settings (Keyboard, Mouse clicks, Ignore injected, Start with Windows) from checkboxes to Win11 toggle switches 40x20 logical on the right side of each row, label left; shared paint/hit-test geometry `rc_toggle_[4]`; rest/hover/pressed/disabled/focus from theme tokens, DPI-scaled via `s()`; overlay item list keeps checkboxes; removed fixed gap from AGENTS.md; TEST_OK adjusted, render main light-96, ui-lint 0 | pending
