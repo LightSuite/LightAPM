@@ -122,6 +122,10 @@ constexpr int kOptionsCardHeight =
 constexpr int kColumnGap = 24;
 constexpr int kAboutCardHeight = 96;
 constexpr int kSystemTextGap = 12;
+constexpr int kBadgeHeight = 28;
+constexpr int kBadgePadX = 12;
+constexpr int kBadgeIconWidth = 16;
+constexpr int kBadgeIconGap = 6;
 constexpr int kSystemMinStatusWidth = 140;
 constexpr int kButtonMinWidth = 64;
 constexpr const wchar_t* kUpdateButtonLabels[] = {
@@ -571,22 +575,28 @@ void MainWindow::layout()
             place_toggle_row(rc_shortcut_[i], rc_shortcut_toggle_[i], column_two_x,
                              rc_options_.top + s(kToggleGridTop) + (i + 1) * row_h);
         // Header action: standard 32px button whose width is measured from
-        // "Run as administrator"; when elevated the same rect holds the
-        // icon+text status (not interactive).
+        // "Run as administrator"; when elevated it becomes a non-interactive
+        // 28px status badge (pill fill + border + check icon + measured text)
+        // vertically centered in the same header row.
         const int header_top = rc_options_.top + s(kOptionHeaderTop);
         const int header_bottom = header_top + s(kHeaderRowHeight);
-        const SIZE admin_btn_size =
-            canvas_.text_size(font_button_, L"Run as administrator");
-        const int admin_button_width = std::max(
-            s(kMinButtonWidth), static_cast<int>(admin_btn_size.cx) + s(24));
-        const SIZE admin_status_size =
-            canvas_.text_size(font_body_, L"Running as administrator");
-        const int admin_status_width =
-            s(16) + s(8) + static_cast<int>(admin_status_size.cx);
-        const int admin_width =
-            (app_ && app_->elevated()) ? admin_status_width : admin_button_width;
-        rc_admin_ = { inner_right - admin_width, header_top, inner_right,
-                      header_bottom };
+        if (app_ && app_->elevated()) {
+            const SIZE badge_text =
+                canvas_.text_size(font_body_, L"Running as administrator");
+            const int badge_width = s(kBadgePadX) * 2 + s(kBadgeIconWidth) +
+                                    s(kBadgeIconGap) + static_cast<int>(badge_text.cx);
+            const int badge_top =
+                header_top + (s(kHeaderRowHeight) - s(kBadgeHeight)) / 2;
+            rc_admin_ = { inner_right - badge_width, badge_top, inner_right,
+                          badge_top + s(kBadgeHeight) };
+        } else {
+            const SIZE admin_btn_size =
+                canvas_.text_size(font_button_, L"Run as administrator");
+            const int admin_button_width = std::max(
+                s(kMinButtonWidth), static_cast<int>(admin_btn_size.cx) + s(24));
+            rc_admin_ = { inner_right - admin_button_width, header_top, inner_right,
+                          header_bottom };
+        }
         const int idle_top = rc_options_.top + s(kIdleRowTop);
         const int idle_box_top = idle_top + (row_h - s(kIdleBoxHeight)) / 2;
         rc_idle_timeout_ = { inner_right - s(kIdleBoxWidth), idle_box_top, inner_right,
@@ -857,8 +867,8 @@ void MainWindow::paint(HDC target, int width, int height)
         canvas.boxed(rect.left, rect.top, rect.right, rect.bottom, s(kControlRadius), fill, edge);
         canvas.text(font_button_, label, rect, DT_CENTER, text_color);
     };
-    // Subtle card-header button (Reset / Clear): 32px high, rest is flat,
-    // hover/pressed fills and shows the accent focus edge, disabled muted.
+    // Subtle card-header action (Reset in the overlay card): 32px high, flat
+    // at rest, hover/pressed fills and shows the accent focus edge.
     auto draw_subtle_button = [&](const RECT& rect, const std::wstring& label, int id) {
         const bool enabled = interactive_id(id);
         const bool hover = enabled && hover_id_ == id;
@@ -1150,16 +1160,20 @@ void MainWindow::paint(HDC target, int width, int height)
     {
         const int inner_x = rc_options_.left + s(kCardPadding);
         const int inner_right = rc_options_.right - s(kCardPadding);
-        RECT title{ inner_x, rc_admin_.top, inner_right, rc_admin_.bottom };
+        const int header_top = rc_options_.top + s(kOptionHeaderTop);
+        RECT title{ inner_x, header_top, inner_right, header_top + s(kHeaderRowHeight) };
         canvas.text(font_section_, L"Options", title, DT_LEFT, theme.text);
         if (app_->elevated()) {
-            RECT icon_rect{ rc_admin_.left, rc_admin_.top, rc_admin_.left + s(16),
+            canvas.boxed(rc_admin_.left, rc_admin_.top, rc_admin_.right, rc_admin_.bottom,
+                         s(kBadgeHeight / 2), theme.control, theme.border);
+            RECT icon_rect{ rc_admin_.left + s(kBadgePadX), rc_admin_.top,
+                            rc_admin_.left + s(kBadgePadX) + s(kBadgeIconWidth),
                             rc_admin_.bottom };
-            RECT text_rect{ rc_admin_.left + s(24), rc_admin_.top, rc_admin_.right,
-                            rc_admin_.bottom };
+            RECT text_rect{ icon_rect.right + s(kBadgeIconGap), rc_admin_.top,
+                            rc_admin_.right - s(kBadgePadX), rc_admin_.bottom };
             canvas.text(font_icon_lg_, L"\uE73E", icon_rect,
                         DT_CENTER | DT_NOPREFIX, theme.text2);
-            canvas.text(font_body_, L"Running as administrator", text_rect, DT_RIGHT,
+            canvas.text(font_body_, L"Running as administrator", text_rect, DT_LEFT,
                         theme.text);
         } else {
             draw_button(rc_admin_, L"Run as administrator", ID_ADMIN, false, false);
@@ -1374,7 +1388,7 @@ void MainWindow::paint(HDC target, int width, int height)
 
         RECT title{ left, rc_clear_.top, rc_clear_.left - s(8), rc_clear_.bottom };
         canvas.text(font_section_, L"Records", title, DT_LEFT, theme.text);
-        draw_subtle_button(rc_clear_, L"Clear", ID_CLEAR);
+        draw_button(rc_clear_, L"Clear", ID_CLEAR, false, false);
 
         const bool has_records = !history.empty();
         if (!has_records) {

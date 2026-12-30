@@ -180,6 +180,7 @@ private:
     void note_app_actions(const std::string& app, int actions);
     std::string foreground_app_cached(int64_t wall_ms);
     bool fullscreen_game_foreground() const;
+    bool game_in_foreground(int64_t wall_ms);
     void refresh_sensor_status();
     void stop_update_worker();
     void discard_pending_update_events();

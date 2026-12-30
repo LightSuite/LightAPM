@@ -1,6 +1,7 @@
 #include "app.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -86,6 +87,30 @@ bool overlay_uses_hardware(const OverlayLayout& layout)
         default:
             break;
         }
+    }
+    return false;
+}
+
+bool is_non_game_process_name(const std::string& raw)
+{
+    std::string name;
+    name.reserve(raw.size());
+    for (char c : raw)
+        name.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    static const char* const kNonGame[] = {
+        "opencode.exe", "code.exe", "cursor.exe", "windsurf.exe", "devenv.exe",
+        "idea64.exe", "pycharm64.exe", "webstorm64.exe", "clion64.exe", "rider64.exe",
+        "goland64.exe", "sublime_text.exe", "notepad.exe", "notepad++.exe",
+        "windowsterminal.exe", "wt.exe", "powershell.exe", "pwsh.exe", "cmd.exe",
+        "conhost.exe", "explorer.exe", "chrome.exe", "msedge.exe", "firefox.exe",
+        "brave.exe", "opera.exe", "discord.exe", "slack.exe", "teams.exe",
+        "ms-teams.exe", "zoom.exe", "telegram.exe", "whatsapp.exe", "spotify.exe",
+        "winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "obsidian.exe",
+        "notion.exe", "acrobat.exe", "lightapm.exe", "lightapm-dev.exe",
+    };
+    for (const char* blocked : kNonGame) {
+        if (name == blocked)
+            return true;
     }
     return false;
 }
@@ -899,27 +924,36 @@ void App::tick()
         }
 
         int action_count = 0;
-        while (input_queue_.pop(event)) {
-            if (!session_active_) {
-                session_active_ = true;
-                session_now_ms_ = 0;
-                session_start_unix_ = unix_now_s();
-                first_action_session_ms_ = 0;
-                last_action_session_ms_ = 0;
-                app_counts_.clear();
-                dominant_app_.clear();
-                dominant_app_count_ = 0;
-                reset_session_temp_stats();
+        std::vector<InputEvent> pending;
+        while (input_queue_.pop(event))
+            pending.push_back(event);
+        // Sessions are game sessions: typing/productivity input in editors,
+        // terminals, browsers and chat is drained and ignored so it never
+        // starts a session, inflates APM or becomes history.
+        const bool game_foreground = !pending.empty() && game_in_foreground(wall);
+        if (game_foreground) {
+            for (const InputEvent& item : pending) {
+                if (!session_active_) {
+                    session_active_ = true;
+                    session_now_ms_ = 0;
+                    session_start_unix_ = unix_now_s();
+                    first_action_session_ms_ = 0;
+                    last_action_session_ms_ = 0;
+                    app_counts_.clear();
+                    dominant_app_.clear();
+                    dominant_app_count_ = 0;
+                    reset_session_temp_stats();
+                }
+                int64_t t = session_now_ms_ - (wall - item.time_ms);
+                if (t < 0)
+                    t = 0;
+                if (t > session_now_ms_)
+                    t = session_now_ms_;
+                engine_.record(item.kind, t);
+                if (t > last_action_session_ms_)
+                    last_action_session_ms_ = t;
+                ++action_count;
             }
-            int64_t t = session_now_ms_ - (wall - event.time_ms);
-            if (t < 0)
-                t = 0;
-            if (t > session_now_ms_)
-                t = session_now_ms_;
-            engine_.record(event.kind, t);
-            if (t > last_action_session_ms_)
-                last_action_session_ms_ = t;
-            ++action_count;
         }
         if (action_count > 0) {
             note_app_actions(foreground_app_cached(wall), action_count);
@@ -988,6 +1022,51 @@ void App::tick()
         if (!fullscreen_game_foreground())
             update_tooltip(false);
     }
+}
+
+bool App::game_in_foreground(int64_t wall_ms)
+{
+    HWND fg = GetForegroundWindow();
+    if (!fg || fg == main_window_.hwnd())
+        return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    if (pid == 0 || pid == GetCurrentProcessId() || IsIconic(fg))
+        return false;
+    const std::string app = foreground_app_cached(wall_ms);
+    if (is_non_game_process_name(app))
+        return false;
+
+    QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
+    if (SUCCEEDED(SHQueryUserNotificationState(&state)) &&
+        state == QUNS_RUNNING_D3D_FULL_SCREEN)
+        return true;
+
+    RECT wr{};
+    if (!GetWindowRect(fg, &wr))
+        return false;
+    HMONITOR monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!monitor || !GetMonitorInfoW(monitor, &info))
+        return false;
+    const RECT& mon = info.rcMonitor;
+    // Fullscreen / borderless-fullscreen games cover the whole monitor.
+    if (wr.left <= mon.left && wr.top <= mon.top && wr.right >= mon.right &&
+        wr.bottom >= mon.bottom)
+        return true;
+    // Borderless windowed games: no caption and covering ~the whole work area.
+    const LONG_PTR style = GetWindowLongPtrW(fg, GWL_STYLE);
+    if ((style & WS_CAPTION) == 0) {
+        const int64_t work_area =
+            static_cast<int64_t>(info.rcWork.right - info.rcWork.left) *
+            (info.rcWork.bottom - info.rcWork.top);
+        const int64_t window_area =
+            static_cast<int64_t>(wr.right - wr.left) * (wr.bottom - wr.top);
+        if (work_area > 0 && window_area * 10 >= work_area * 9)
+            return true;
+    }
+    return false;
 }
 
 bool App::fullscreen_game_foreground() const
