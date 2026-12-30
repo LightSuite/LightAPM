@@ -35,6 +35,7 @@ constexpr UINT kTickIntervalMs = 100;
 constexpr int64_t kUiRefreshIntervalMs = static_cast<int64_t>(kRefreshIntervalMs);
 constexpr int64_t kSessionCheckpointIntervalMs = 30000;
 constexpr ULONGLONG kHardwareSnapshotMaxAgeMs = 5000;
+constexpr wchar_t kRepoUrl[] = L"https://github.com/LightSuite/LightAPM";
 
 std::wstring executable_path()
 {
@@ -440,6 +441,7 @@ void App::shutdown()
         tick();
         archive_current();
         clear_session_state();
+        capture_window_placement();
         save_settings_now();
         if (storage_ok_)
             storage_save_history(storage_, history_);
@@ -482,6 +484,7 @@ void App::request_quit()
         tick();
         archive_current();
         clear_session_state();
+        capture_window_placement();
         save_settings_now();
         if (storage_ok_)
             storage_save_history(storage_, history_);
@@ -548,6 +551,30 @@ bool App::startup_enabled_live() const
     startup_cache_tick_ = now;
     startup_cache_valid_ = true;
     return startup_cache_;
+}
+
+bool App::shortcut_enabled_live(ShortcutKind kind) const
+{
+    return shortcut_is_enabled(kind);
+}
+
+void App::capture_window_placement()
+{
+    HWND hwnd = main_window_.hwnd();
+    if (!hwnd)
+        return;
+    WINDOWPLACEMENT wp{};
+    wp.length = sizeof(wp);
+    if (!GetWindowPlacement(hwnd, &wp))
+        return;
+    settings_.window_maximized =
+        IsZoomed(hwnd) != FALSE || wp.showCmd == SW_SHOWMAXIMIZED ||
+        (wp.showCmd == SW_SHOWMINIMIZED && (wp.flags & WPF_RESTORETOMAXIMIZED) != 0);
+    const RECT& r = wp.rcNormalPosition;
+    settings_.window_x = r.left;
+    settings_.window_y = r.top;
+    settings_.window_w = r.right - r.left;
+    settings_.window_h = r.bottom - r.top;
 }
 
 SessionRecord App::current_record(const ApmStats& stats) const
@@ -1676,6 +1703,21 @@ void App::set_startup(bool enabled)
     refresh_ui();
 }
 
+void App::set_shortcut(ShortcutKind kind, bool enabled)
+{
+    shortcut_set(kind, enabled);
+    refresh_ui();
+}
+
+bool App::open_repo_link()
+{
+    if (apm_dev_mode())
+        return false;
+    const HINSTANCE result =
+        ShellExecuteW(main_window_.hwnd(), L"open", kRepoUrl, nullptr, nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(result) > 32;
+}
+
 void App::set_overlay_opacity(int percent, bool save)
 {
     const int value = std::clamp(percent, kOverlayOpacityMin, kOverlayOpacityMax);
@@ -1809,6 +1851,7 @@ void App::on_session_end()
     tick();
     archive_current();
     clear_session_state();
+    capture_window_placement();
     save_settings_now();
     if (storage_ok_)
         storage_save_history(storage_, history_);
@@ -1953,14 +1996,19 @@ void App::show_tray_menu()
         return;
 
     enum {
-        CMD_SHOW_QUICK_PANEL = 1,
-        CMD_QUIT = 2,
+        CMD_OPEN = 1,
+        CMD_SHOW_QUICK_PANEL = 2,
+        CMD_STARTUP = 3,
+        CMD_QUIT = 4,
     };
     HMENU menu = CreatePopupMenu();
     if (!menu)
         return;
+    AppendMenuW(menu, MF_STRING, CMD_OPEN, L"Open LightAPM");
     AppendMenuW(menu, MF_STRING | (settings_.tray_quick_panel ? MF_CHECKED : 0),
                 CMD_SHOW_QUICK_PANEL, L"Show quick panel");
+    AppendMenuW(menu, MF_STRING | (startup_enabled_live() ? MF_CHECKED : 0), CMD_STARTUP,
+                L"Start with Windows");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, CMD_QUIT, L"Quit");
 
@@ -1972,9 +2020,13 @@ void App::show_tray_menu()
     PostMessageW(hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
 
-    if (command == CMD_SHOW_QUICK_PANEL) {
+    if (command == CMD_OPEN) {
+        show_main();
+    } else if (command == CMD_SHOW_QUICK_PANEL) {
         settings_.tray_quick_panel = !settings_.tray_quick_panel;
         save_settings_now();
+    } else if (command == CMD_STARTUP) {
+        set_startup(!startup_enabled_live());
     } else if (command == CMD_QUIT) {
         request_quit();
     }

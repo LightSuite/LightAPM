@@ -76,7 +76,7 @@ std::wstring fit_text_to_width(Canvas& canvas, const UiFont& font, const std::ws
 // all settings rows use the same radii, heights and hover/checked colors.
 constexpr int kCardRadius = 12;
 constexpr int kControlRadius = 6;
-constexpr int kOptionRowHeight = 32;
+constexpr int kOptionRowHeight = 36;
 constexpr int kCheckBoxSize = 16;
 // On/off settings use Win11 toggle switches: 40x20 logical, right side of the
 // row, label left. The overlay item list keeps its own 16x16 checkboxes.
@@ -88,7 +88,7 @@ constexpr int kButtonPaddingX = 16;
 // 32 high, overlay rows 28 with 28x24 arrows and 12 below the title header).
 constexpr int kWindowMargin = 16;
 constexpr int kCardPadding = 16;
-constexpr int kCardGap = 8;
+constexpr int kCardGap = 12;
 constexpr int kHeaderRowHeight = 32;
 constexpr int kMinButtonWidth = 96;
 constexpr int kOverlayCardWidth = 300;
@@ -98,10 +98,22 @@ constexpr int kOverlayArrowHeight = 24;
 constexpr int kOverlayHeaderGap = 12;
 constexpr int kIdleBoxHeight = 32;
 constexpr int kIdleBoxWidth = 96;
-// Updates & devices block: two compact stacked rows (update, PawnIO), each
-// with status text on the left and its own right-aligned adaptive action.
-constexpr int kSystemBlockTop = 196;
+// Options card vertical grid (offsets from rc_options_.top). Every row in
+// the Options card shares kOptionRowHeight so toggles, sliders, dropdown and
+// action rows align on one stable rhythm.
+constexpr int kOptionHeaderTop = 16;
+constexpr int kSectionHeaderTop = kOptionHeaderTop + kHeaderRowHeight + kCardGap; // 60
+constexpr int kToggleGridTop = kSectionHeaderTop + 16 + 8;                         // 84
+constexpr int kIdleRowTop = kToggleGridTop + 3 * kOptionRowHeight;                 // 192
+constexpr int kOverlayHeaderTop = kIdleRowTop + kOptionRowHeight + kCardGap;       // 240
+constexpr int kSliderRowTop = kOverlayHeaderTop + 16 + 8;                          // 264
+constexpr int kUpdatesHeaderTop = kSliderRowTop + kOptionRowHeight + kCardGap;     // 312
+constexpr int kSystemBlockTop = kUpdatesHeaderTop + 16 + 8;                        // 336
 constexpr int kSystemRowGap = 4;
+constexpr int kOptionsCardHeight =
+    kSystemBlockTop + 2 * kOptionRowHeight + kSystemRowGap + kCardPadding;         // 428
+constexpr int kColumnGap = 24;
+constexpr int kAboutCardHeight = 96;
 constexpr int kSystemTextGap = 12;
 constexpr int kSystemMinStatusWidth = 140;
 constexpr int kButtonMinWidth = 64;
@@ -267,7 +279,8 @@ bool MainWindow::DrawState::operator==(const DrawState& other) const
     return std::tie(apm, keys_window, clicks_window, peak, average, total_keys, total_clicks,
                     elapsed_s, sample_count, sample_front, sample_back, paused, session_active,
                     overlay_visible, click_through, box_overlay, overlay_layout, startup,
-                    count_keyboard, count_mouse, ignore_injected, opacity, scale, anchor,
+                    shortcut_desktop, shortcut_start_menu, count_keyboard, count_mouse,
+                    ignore_injected, opacity, scale, anchor,
                     idle_seconds, dark, accent, history_size, history_best_peak,
                     history_newest_start,
                     history_newest_duration, today_key, records_avg_cpu_temp,
@@ -280,7 +293,8 @@ bool MainWindow::DrawState::operator==(const DrawState& other) const
                     other.total_keys, other.total_clicks, other.elapsed_s, other.sample_count,
                     other.sample_front, other.sample_back, other.paused, other.session_active,
                     other.overlay_visible, other.click_through, other.box_overlay,
-                    other.overlay_layout, other.startup, other.count_keyboard,
+                    other.overlay_layout, other.startup, other.shortcut_desktop,
+                    other.shortcut_start_menu, other.count_keyboard,
                     other.count_mouse, other.ignore_injected, other.opacity, other.scale,
                     other.anchor, other.idle_seconds, other.dark, other.accent,
                     other.history_size, other.history_best_peak,
@@ -330,8 +344,19 @@ void MainWindow::create(App* app, HINSTANCE instance)
     const RECT& work = initial_work;
     const int outer_width = rect.right - rect.left;
     const int outer_height = rect.bottom - rect.top;
-    const int x = work.left + ((work.right - work.left) - outer_width) / 2;
-    const int y = work.top + ((work.bottom - work.top) - outer_height) / 2;
+    int x = work.left + ((work.right - work.left) - outer_width) / 2;
+    int y = work.top + ((work.bottom - work.top) - outer_height) / 2;
+    restore_maximized_ = false;
+    if (app_) {
+        const AppSettings& saved = app_->settings();
+        if (saved.window_x != kOverlayPosUnset && saved.window_y != kOverlayPosUnset) {
+            x = saved.window_x;
+            y = saved.window_y;
+        }
+        restore_maximized_ = saved.window_maximized;
+    }
+    x = std::clamp<int>(x, work.left, std::max<int>(work.left, work.right - outer_width));
+    y = std::clamp<int>(y, work.top, std::max<int>(work.top, work.bottom - outer_height));
 
     hwnd_ = CreateWindowExW(0, class_name(), apm_main_window_title().c_str(), style,
                             x, y, outer_width, outer_height,
@@ -412,7 +437,10 @@ void MainWindow::show()
     invalidate_all();
     if (iconic)
         ShowWindow(hwnd_, SW_RESTORE);
-    else
+    else if (restore_maximized_ && !IsZoomed(hwnd_)) {
+        ShowWindow(hwnd_, SW_SHOWMAXIMIZED);
+        restore_maximized_ = false;
+    } else
         ShowWindow(hwnd_, SW_SHOW);
     UpdateWindow(hwnd_);
     force_foreground(hwnd_);
@@ -495,35 +523,39 @@ void MainWindow::layout()
         }
     }
 
-    rc_options_ = { x0, s(680), x1, s(960) };
+    rc_options_ = { x0, s(680), x1, s(680 + kOptionsCardHeight) };
     {
         const int inner_x = rc_options_.left + s(kCardPadding);
         const int inner_right = rc_options_.right - s(kCardPadding);
-        const int left_right = inner_x + s(364);
-        const int column_width = (s(364) - s(8)) / 2;
-        const int column_two_x = inner_x + column_width + s(8);
+        const int column_width = (inner_right - inner_x - s(kColumnGap)) / 2;
+        const int column_two_x = inner_x + column_width + s(kColumnGap);
         const int toggle_w = s(kToggleWidth);
         const int toggle_h = s(kToggleHeight);
-        const int toggle_margin = s(6);
-        const int row_h = s(22);
-        for (int i = 0; i < 4; ++i) {
-            const int row = i / 2;
-            const int column = i % 2;
-            const int left = column == 0 ? inner_x : column_two_x;
-            const int top = rc_options_.top + s(76) + row * s(26);
-            rc_check_[i] = { left, top, left + column_width, top + row_h };
+        const int row_h = s(kOptionRowHeight);
+        auto place_toggle_row = [&](RECT& row, RECT& toggle, int left, int row_top) {
+            const int right = left + column_width;
+            row = { left, row_top, right, row_top + row_h };
             // Toggle: 40x20 logical, right side of the row, label left.
             // Single geometry shared by paint and hit-test.
-            const int toggle_right = rc_check_[i].right - toggle_margin;
-            const int toggle_top = top + (row_h - toggle_h) / 2;
-            rc_toggle_[i] = { toggle_right - toggle_w, toggle_top,
-                              toggle_right, toggle_top + toggle_h };
-        }
-        const int sliders_x = rc_options_.right - s(kCardPadding) - s(230);
-        const int sliders_right = rc_options_.right - s(kCardPadding);
+            const int toggle_top = row_top + (row_h - toggle_h) / 2;
+            toggle = { right - toggle_w, toggle_top, right, toggle_top + toggle_h };
+        };
+        // TRACKING grid: left column Keyboard / Mouse clicks / Ignore
+        // injected; right column Start with Windows + both shortcut toggles
+        // on the same aligned rows so every toggle shares one row rhythm.
+        for (int i = 0; i < 3; ++i)
+            place_toggle_row(rc_check_[i], rc_toggle_[i], inner_x,
+                             rc_options_.top + s(kToggleGridTop) + i * row_h);
+        place_toggle_row(rc_check_[3], rc_toggle_[3], column_two_x,
+                         rc_options_.top + s(kToggleGridTop));
+        for (int i = 0; i < 2; ++i)
+            place_toggle_row(rc_shortcut_[i], rc_shortcut_toggle_[i], column_two_x,
+                             rc_options_.top + s(kToggleGridTop) + (i + 1) * row_h);
         // Header action: standard 32px button whose width is measured from
         // "Run as administrator"; when elevated the same rect holds the
         // icon+text status (not interactive).
+        const int header_top = rc_options_.top + s(kOptionHeaderTop);
+        const int header_bottom = header_top + s(kHeaderRowHeight);
         const SIZE admin_btn_size =
             canvas_.text_size(font_button_, L"Run as administrator");
         const int admin_button_width = std::max(
@@ -534,21 +566,22 @@ void MainWindow::layout()
             s(16) + s(8) + static_cast<int>(admin_status_size.cx);
         const int admin_width =
             (app_ && app_->elevated()) ? admin_status_width : admin_button_width;
-        const int opt_header_top = rc_options_.top + s(16);
-        const int opt_header_bottom = opt_header_top + s(kHeaderRowHeight);
-        rc_admin_ = { inner_right - admin_width, opt_header_top, inner_right,
-                      opt_header_bottom };
-        rc_idle_timeout_ = { left_right - s(kIdleBoxWidth),
-                             rc_options_.top + s(128), left_right,
-                             rc_options_.top + s(128) + s(kIdleBoxHeight) };
-        rc_opacity_track_ = { sliders_x, rc_options_.top + s(104),
-                              sliders_right, rc_options_.top + s(110) };
-        rc_opacity_hit_ = { sliders_x, rc_options_.top + s(76),
-                            sliders_right, rc_options_.top + s(116) };
-        rc_scale_track_ = { sliders_x, rc_options_.top + s(148),
-                            sliders_right, rc_options_.top + s(154) };
-        rc_scale_hit_ = { sliders_x, rc_options_.top + s(120),
-                          sliders_right, rc_options_.top + s(160) };
+        rc_admin_ = { inner_right - admin_width, header_top, inner_right,
+                      header_bottom };
+        const int idle_top = rc_options_.top + s(kIdleRowTop);
+        const int idle_box_top = idle_top + (row_h - s(kIdleBoxHeight)) / 2;
+        rc_idle_timeout_ = { inner_right - s(kIdleBoxWidth), idle_box_top, inner_right,
+                             idle_box_top + s(kIdleBoxHeight) };
+        const int slider_top = rc_options_.top + s(kSliderRowTop);
+        const int slider_track_top = slider_top + s(26);
+        rc_opacity_track_ = { inner_x, slider_track_top, inner_x + column_width,
+                              slider_track_top + s(6) };
+        rc_opacity_hit_ = { inner_x, slider_top, inner_x + column_width,
+                            slider_top + row_h };
+        rc_scale_track_ = { column_two_x, slider_track_top, column_two_x + column_width,
+                            slider_track_top + s(6) };
+        rc_scale_hit_ = { column_two_x, slider_top, column_two_x + column_width,
+                          slider_top + row_h };
         // Each action button is sized from its widest label + horizontal
         // padding, capped so its row always keeps readable status width.
         int update_text_width = 0;
@@ -578,6 +611,17 @@ void MainWindow::layout()
         layout_system_actions();
     }
 
+    rc_about_ = { x0, rc_options_.bottom + s(kCardGap), x1,
+                  rc_options_.bottom + s(kCardGap) + s(kAboutCardHeight) };
+    {
+        const int inner_right = rc_about_.right - s(kCardPadding);
+        const SIZE link_size = canvas_.text_size(font_button_, L"LightAPM on GitHub");
+        const int link_width =
+            std::max(s(kMinButtonWidth), static_cast<int>(link_size.cx) + s(24));
+        const int link_top = rc_about_.top + (s(kAboutCardHeight) - s(32)) / 2;
+        rc_about_link_ = { inner_right - link_width, link_top, inner_right, link_top + s(32) };
+    }
+
     rc_history_summary_ = { x0, s(52), x1, s(142) };
     rc_history_list_ = { x0, s(150), x1, s(720) };
     rc_history_detail_ = { x0, s(728), x1, s(850) };
@@ -604,13 +648,16 @@ void MainWindow::layout_system_actions()
     const int inner_right = rc_options_.right - s(kCardPadding);
     const int block_top = rc_options_.top + s(kSystemBlockTop);
     const int row_h = s(kOptionRowHeight);
+    const int btn_h = s(kHeaderRowHeight);
+    const int update_btn_top = block_top + (row_h - btn_h) / 2;
     rc_update_row_ = { inner_x, block_top, inner_right, block_top + row_h };
-    rc_update_button_ = { inner_right - update_button_width_, rc_update_row_.top, inner_right,
-                          rc_update_row_.bottom };
+    rc_update_button_ = { inner_right - update_button_width_, update_btn_top, inner_right,
+                          update_btn_top + btn_h };
     const int sensor_top = rc_update_row_.bottom + s(kSystemRowGap);
+    const int sensor_btn_top = sensor_top + (row_h - btn_h) / 2;
     rc_sensor_row_ = { inner_x, sensor_top, inner_right, sensor_top + row_h };
-    rc_sensor_action_ = { inner_right - sensor_button_width_, rc_sensor_row_.top,
-                          inner_right, rc_sensor_row_.bottom };
+    rc_sensor_action_ = { inner_right - sensor_button_width_, sensor_btn_top,
+                          inner_right, sensor_btn_top + btn_h };
 }
 
 int MainWindow::history_max_scroll() const
@@ -667,6 +714,8 @@ MainWindow::DrawState MainWindow::current_draw_state() const
     state.box_overlay = settings.overlay_box;
     state.overlay_layout = settings.overlay_layout;
     state.startup = app_->startup_enabled_live();
+    state.shortcut_desktop = app_->shortcut_enabled_live(ShortcutKind::Desktop);
+    state.shortcut_start_menu = app_->shortcut_enabled_live(ShortcutKind::StartMenu);
     state.count_keyboard = settings.count_keyboard;
     state.count_mouse = settings.count_mouse;
     state.ignore_injected = settings.ignore_injected;
@@ -1087,19 +1136,9 @@ void MainWindow::paint(HDC target, int width, int height)
         } else {
             draw_button(rc_admin_, L"Run as administrator", ID_ADMIN, false, false);
         }
-        const int left_col_x = inner_x;
-        const int left_col_right = left_col_x + s(364);
-        const int right_col_x = inner_right - s(230);
-        const int right_col_right = inner_right;
-        RECT tracking_head{ left_col_x, rc_options_.top + s(56), left_col_right,
-                            rc_options_.top + s(72) };
-        RECT overlay_head{ right_col_x, rc_options_.top + s(56), right_col_right,
-                           rc_options_.top + s(72) };
+        RECT tracking_head{ inner_x, rc_options_.top + s(kSectionHeaderTop), inner_right,
+                            rc_options_.top + s(kSectionHeaderTop + 16) };
         canvas.text(font_small_bold_, L"TRACKING", tracking_head, DT_LEFT, theme.text2);
-        canvas.text(font_small_bold_, L"OVERLAY", overlay_head, DT_LEFT, theme.text2);
-        const int column_divider_x = left_col_right + s(7);
-        canvas.fill_rect(column_divider_x, rc_options_.top + s(56), column_divider_x + s(1),
-                         rc_options_.top + s(160), theme.border);
 
         struct CheckDef {
             const wchar_t* label;
@@ -1123,6 +1162,26 @@ void MainWindow::paint(HDC target, int width, int height)
             RECT label{ rc_check_[i].left, rc_check_[i].top,
                         rc_toggle_[i].left - s(8), rc_check_[i].bottom };
             canvas.text(font_body_, checks[i].label, label, DT_LEFT,
+                        enabled ? theme.text : blend_color(theme.text, theme.border, 0.5));
+        }
+
+        const wchar_t* shortcut_labels[2] = { L"Desktop shortcut", L"Start Menu shortcut" };
+        const int shortcut_ids[2] = { ID_SHORTCUT_DESKTOP, ID_SHORTCUT_STARTMENU };
+        const bool shortcut_states[2] = {
+            app_->shortcut_enabled_live(ShortcutKind::Desktop),
+            app_->shortcut_enabled_live(ShortcutKind::StartMenu),
+        };
+        for (int i = 0; i < 2; ++i) {
+            const int id = shortcut_ids[i];
+            const bool enabled = interactive_id(id);
+            const bool on = shortcut_states[i];
+            const bool hover = enabled && hover_id_ == id;
+            const bool down = enabled && pressed_id_ == id;
+            draw_toggle(canvas, ui_dpi(), theme, rc_shortcut_toggle_[i].left,
+                        rc_shortcut_toggle_[i].top, on, hover, down, !enabled);
+            RECT label{ rc_shortcut_[i].left, rc_shortcut_[i].top,
+                        rc_shortcut_toggle_[i].left - s(8), rc_shortcut_[i].bottom };
+            canvas.text(font_body_, shortcut_labels[i], label, DT_LEFT,
                         enabled ? theme.text : blend_color(theme.text, theme.border, 0.5));
         }
 
@@ -1155,6 +1214,9 @@ void MainWindow::paint(HDC target, int width, int height)
                     settings.overlay_opacity, kOverlayOpacityMin, kOverlayOpacityMax);
         draw_slider(ID_SLIDER_SCALE, rc_scale_track_, L"Overlay size",
                     settings.overlay_scale, kOverlayScaleMin, kOverlayScaleMax);
+        RECT overlay_head{ inner_x, rc_options_.top + s(kOverlayHeaderTop), inner_right,
+                           rc_options_.top + s(kOverlayHeaderTop + 16) };
+        canvas.text(font_small_bold_, L"OVERLAY", overlay_head, DT_LEFT, theme.text2);
 
         const bool idle_hover = hover_id_ == ID_IDLE_TIMEOUT;
         const bool idle_down = pressed_id_ == ID_IDLE_TIMEOUT;
@@ -1178,10 +1240,8 @@ void MainWindow::paint(HDC target, int width, int height)
 
         // Updates & devices section: same status/action hierarchy as the Light
         // suite Settings page (body status + small section header + 32 px action).
-        canvas.fill_rect(inner_x, rc_options_.top + s(168), inner_right,
-                         rc_options_.top + s(168) + s(1), theme.border);
-        RECT section_head{ inner_x, rc_options_.top + s(176), inner_right,
-                           rc_options_.top + s(192) };
+        RECT section_head{ inner_x, rc_options_.top + s(kUpdatesHeaderTop), inner_right,
+                           rc_options_.top + s(kUpdatesHeaderTop + 16) };
         canvas.text(font_small_bold_, L"UPDATES & DEVICES", section_head, DT_LEFT,
                     theme.text2);
 
@@ -1254,6 +1314,25 @@ void MainWindow::paint(HDC target, int width, int height)
                                 label_inset));
             draw_button(rc_sensor_action_, sensor_fitted, ID_SENSOR_ACTION, false, false);
         }
+    }
+
+    // About & credits card (product, author, license, repo button).
+    canvas.boxed(rc_about_.left, rc_about_.top, rc_about_.right, rc_about_.bottom,
+                 s(kCardRadius), theme.card, theme.border);
+    {
+        const int left = rc_about_.left + s(kCardPadding);
+        const int right = rc_about_.right - s(kCardPadding);
+        const int text_right = std::max(left, static_cast<int>(rc_about_link_.left) - s(16));
+        RECT title{ left, rc_about_.top + s(16), right, rc_about_.top + s(36) };
+        canvas.text(font_section_, L"About & credits", title, DT_LEFT, theme.text);
+        RECT author_line{ left, rc_about_.top + s(40), text_right, rc_about_.top + s(60) };
+        canvas.text(font_body_,
+                    L"LightAPM v" LIGHTAPM_VERSION_WIDE L"  \u00B7  Created by Daniel Khadour",
+                    author_line, DT_LEFT, theme.text);
+        RECT credits_line{ left, rc_about_.top + s(64), text_right, rc_about_.top + s(80) };
+        canvas.text(font_small_, L"Actions Per Minute HUD  \u00B7  MIT License",
+                    credits_line, DT_LEFT, theme.text2);
+        draw_button(rc_about_link_, L"LightAPM on GitHub", ID_ABOUT_LINK, false, false);
     }
 
     // Records card.
@@ -1733,12 +1812,18 @@ int MainWindow::hit_test(POINT pt)
         if (point_in(rc_toggle_[i], pt))
             return ID_CHECK_KEYBOARD + i;
     }
+    for (int i = 0; i < 2; ++i) {
+        if (point_in(rc_shortcut_toggle_[i], pt))
+            return i == 0 ? ID_SHORTCUT_DESKTOP : ID_SHORTCUT_STARTMENU;
+    }
     if (point_in(rc_admin_, pt) && interactive_id(ID_ADMIN))
         return ID_ADMIN;
     if (point_in(rc_update_button_, pt) && interactive_id(ID_UPDATE_ACTION))
         return ID_UPDATE_ACTION;
     if (point_in(rc_sensor_action_, pt) && interactive_id(ID_SENSOR_ACTION))
         return ID_SENSOR_ACTION;
+    if (point_in(rc_about_link_, pt) && interactive_id(ID_ABOUT_LINK))
+        return ID_ABOUT_LINK;
     if (point_in(rc_idle_timeout_, pt))
         return ID_IDLE_TIMEOUT;
     if (point_in(rc_opacity_hit_, pt))
@@ -1956,6 +2041,14 @@ void MainWindow::activate(int id)
     case ID_CHECK_STARTUP:
         app_->set_startup(!app_->startup_enabled_live());
         break;
+    case ID_SHORTCUT_DESKTOP:
+        app_->set_shortcut(ShortcutKind::Desktop,
+                           !app_->shortcut_enabled_live(ShortcutKind::Desktop));
+        break;
+    case ID_SHORTCUT_STARTMENU:
+        app_->set_shortcut(ShortcutKind::StartMenu,
+                           !app_->shortcut_enabled_live(ShortcutKind::StartMenu));
+        break;
     case ID_OVERLAY_RESET:
         app_->reset_overlay_layout();
         break;
@@ -1970,6 +2063,9 @@ void MainWindow::activate(int id)
         break;
     case ID_SENSOR_ACTION:
         app_->install_cpu_sensor_driver();
+        break;
+    case ID_ABOUT_LINK:
+        app_->open_repo_link();
         break;
     default:
         if (id >= ID_OVERLAY_TOGGLE_BASE && id < ID_OVERLAY_TOGGLE_BASE + kOverlayItemCount) {

@@ -42,6 +42,9 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | Item drag-reorder (>4 px drop at target) + capture-loss cancel | `drag_overlay_*`, `move_overlay_item_to` | tested `flow:main#34..36`; pure `overlay_layout` `tests` |
 | Tracking toggles: Keyboard, Mouse clicks, Ignore injected | `ID_CHECK_KEYBOARD/MOUSE/INJECTED` | tested `flow:main#04..11` (double-click net-zero, press-drag cancel) |
 | Start with Windows toggle (HKCU Run) | `ID_CHECK_STARTUP` | tested inert under DEV `flow:main#12`; real Run write = **NC** (DEV wall, user registry) |
+| Desktop / Start Menu shortcut toggles (40x20, right-aligned, live per-user/public shortcut state) | `ID_SHORTCUT_DESKTOP/STARTMENU`, `platform/shortcuts.*` | tested inert under DEV `flow:main#14`, hit/layout `flow:main#02/#04`; real shortcut create/remove = **NC** (DEV wall, user folders) |
+| About & credits card (LightAPM version, Created by Daniel Khadour, description, MIT License, `LightAPM on GitHub` 32px neutral button; no PawnIO text) | `rc_about_`, `ID_ABOUT_LINK`, `App::open_repo_link` | tested hit/layout `flow:main#02/#04`, DEV-blocked link `flow:main#15`; pixels `render:main/*`; real browser launch = **NC** (DEV wall) |
+| Options card layout (TRACKING 3x2 toggle grid incl. Desktop/Start Menu shortcuts, idle dropdown row, side-by-side OVERLAY sliders, UPDATES & DEVICES rows, 16px card padding, 12px section gap, 36px row rhythm, 32px buttons) | `MainWindow::layout`, `layout_system_actions`, Options paint/hit-test | measured layout checks `flow:main#02/#04/#50`, interaction `flow:main#06..#15`, pixels `render:main/*` at light-96/144 |
 | Idle auto-end cycle (30/60/90/120/180/300/600 s) | idle control | tested full wrap `flow:main#44`; session semantics pure `tests` |
 | Overlay opacity slider (35–100, snap, clamp, wheel/key inert, capture-loss) | `ID_SLIDER_OPACITY`, `DRAG_*` | tested `flow:main#37..43` |
 | Overlay scale slider (75–150, snap-5, clamp, capture-loss) | `ID_SLIDER_SCALE` | tested `flow:main#39..43` |
@@ -56,7 +59,8 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | Now / History tabs | dormant (`show_history_` forced false) | **NC** (dormant view: hit-test off, not painted; archive logic pure `tests`) |
 | Dormant History view (summary, session list, Delete/Clear, wheel) | retained rects, disabled | **NC** (dormant by contract; data logic pure `tests` `remove_history_entry` etc.) |
 | Resolution-adaptive layout (monitor DPI + work area -> effective UI DPI, resync on DPI/display/work-area/monitor change) | `core/ui_scale.*`, `MainWindow::sync_ui_scale` | pure `tests` (`test_ui_scale_resolution_adaptation`); live multi-monitor/DPI changes = **NC** (real WM/monitor); pixels `render:main/*` |
-| Window placement/chrome, real hover/capture, DPI/theme live | `WM_PAINT`, `WM_NCHITTEST` | **NC** (real HWND/WM; render covers pixels light/dark 96/144) |
+| Window placement persistence (`window_x/y/w/h/maximized`, clamped to work area) | `MainWindow::create/show`, `App::capture_window_placement` | pure settings roundtrip `tests`; live restore/multi-monitor = **NC** (real HWND/WM) |
+| Window chrome, real hover/capture, DPI/theme live | `WM_PAINT`, `WM_NCHITTEST` | **NC** (real HWND/WM; render covers pixels light/dark 96/144) |
 
 ## 2. Overlay (`overlay.cpp`)
 
@@ -76,7 +80,7 @@ windowless, reason) | **pending** (harness item feasible, not written).
 | Control | Code | Status |
 |---|---|---|
 | Tray icon + tooltip + single left click delay / double click → main | `tray.cpp` | **NC** (Shell_NotifyIcon, taskbar, real mouse timing) |
-| Tray right-click native menu (`Show quick panel`, `Quit`) | `tray.cpp` | **NC** (native popup menu) |
+| Tray right-click native menu (`Open LightAPM`, `Show quick panel`, `Start with Windows`, `Quit`) | `app.cpp` | **NC** (native popup menu) |
 | Panel open/close (hidden→open, Esc closes, outside release closes w/o activate, proper click activates) | `tray_panel.cpp`, `tray_panel_state()` | tested `flow:tray#01`, `#21`, `#35..37` |
 | Overlay visibility row switch | `kHitOverlay` | tested `flow:tray#02..04`, `flow:jump#04..06` |
 | `Reset session` row + inline confirm (`Yes`/`No`): needs confirm, Esc cancels confirm only, No cancels, press-No-release-Yes no reset, Yes resets once, disabled inert, wheel ignored in confirm | `kHitReset`, `kHitConfirmYes/No` | tested `flow:tray#05..13`, `flow:edge#14` |
@@ -107,7 +111,7 @@ windowless, reason) | **pending** (harness item feasible, not written).
 
 | Surface | Code | Status |
 |---|---|---|
-| Settings INI + history CSV parse/clamp/legacy migration | `core/settings.*`, `storage.*` | pure `tests`; real `%APPDATA%\LightAPM` files = **NC** (user data; flows assert `storage_ok_=false` default-construct) |
+| Settings INI (incl. window placement) + history CSV parse/clamp/legacy migration | `core/settings.*`, `storage.*` | pure `tests`; real `%APPDATA%\LightAPM` files = **NC** (user data; flows assert `storage_ok_=false` default-construct) |
 | Single-instance mutex, `--minimized/--tray/--silent/--quit/--takeover` | `main.cpp`, `util.*` | **NC** (real process/OS); takeover/FPS handoff pure parts in `tests` |
 | FPS ETW monitor / task `LightAPM FPS` / denied → relaunch prompt | `fps_monitor.*`, `fps_task.*` | **NC** (ETW/elevation/task/UAC; DEV wall) |
 | CPU temp chain (PawnIO/HWiNFO/OHM/ACPI) | `pawnio_sensor.*`, `hardware_monitor.*`, `sensors.*` | sensor parsing/scoring pure `tests`; real drivers/WMI = **NC** |
@@ -121,14 +125,14 @@ windowless, reason) | **pending** (harness item feasible, not written).
 
 | Surface | Code | Status |
 |---|---|---|
-| Installer wizard pages, SYSTEM CHECK, Done, uninstall confirm/done, shortcuts option, PerMonitorV2 `WM_DPICHANGED` rescale | `src\setup\setup.*` | **pending** (no windowless render/flow harness for the setup exe; `render_windows.cpp` covers main/overlay/tray only) |
+| Installer wizard pages, SYSTEM CHECK, Done, uninstall confirm/done, Desktop/Start Menu/Launch/Start with Windows checkboxes (`--startup`/`--no-startup`, off fresh/preserve update), PerMonitorV2 `WM_DPICHANGED` rescale | `src\setup\setup.*` | **pending** (no windowless render/flow harness for the setup exe; `render_windows.cpp` covers main/overlay/tray only) |
 | Real elevated install/uninstall (UAC, HKLM, task, shortcuts, payload, `--remove-data`, unattended self-elevation, COM task creation + fixed-path validation, PawnIO `--install-driver`, all-users shortcuts) | `setup.cpp`, `scripts\test_installer.ps1` | **NC** in automated harness; manual local acceptance verified clean old v1.10.4 install -> v1.11.0 update (hash matched, public shortcuts, task Highest, PawnIO 2.2.0.0) |
 | Static runtime link guard (`-static`, no libwinpthread/libgcc/libstdc++ imports) | `scripts\build-incremental.ps1` | build-time gate `Assert-NoDynamicRuntimeDlls` on app/tests/render/setup |
 
 ## 7. Summary counts (surface rows above)
 
-- rows: 70 (5 pixel-only rows)
-- tested: 42
+- rows: 73 (5 pixel-only rows)
+- tested: 45
 - fails: 0
 - NC: 26
 - pending: 2

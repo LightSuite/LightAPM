@@ -67,6 +67,7 @@ struct Options {
     bool no_desktop = false;
     bool no_startmenu = false;
     bool no_launch = false;
+    int startup = 0; // 0 = preserve existing Run value, 1 = enable, -1 = disable
     bool launch_after_install = false;
     std::wstring dir_override;
     std::wstring uninstall_dir;
@@ -122,6 +123,7 @@ struct SetupState {
     bool opt_desktop = true;
     bool opt_start_menu = true;
     bool opt_launch = true;
+    bool opt_startup = false;
     bool opt_remove_data = false;
     bool installed_before = false;
     bool install_ok = false;
@@ -139,7 +141,7 @@ struct SetupState {
     SetupFonts fonts;
     int dpi = 96;
     HICON icon = nullptr;
-    RECT rc_opt1{}, rc_opt2{}, rc_opt3{}, rc_primary{}, rc_secondary{};
+    RECT rc_opt1{}, rc_opt2{}, rc_opt3{}, rc_opt4{}, rc_primary{}, rc_secondary{};
     bool hover_primary = false, hover_secondary = false;
     int s(int v) const { return MulDiv(v, dpi, 96); }
 };
@@ -358,12 +360,17 @@ bool run_value_exists()
     return status == ERROR_SUCCESS || status == ERROR_MORE_DATA;
 }
 
+void set_run_value(const std::wstring& exe)
+{
+    const std::wstring command = L"\"" + exe + L"\" --minimized";
+    reg_set_string(HKEY_CURRENT_USER, kRunKey, kAppName, command);
+}
+
 void update_run_value_if_present(const std::wstring& exe)
 {
     if (!run_value_exists())
         return;
-    const std::wstring command = L"\"" + exe + L"\" --minimized";
-    reg_set_string(HKEY_CURRENT_USER, kRunKey, kAppName, command);
+    set_run_value(exe);
 }
 
 void delete_run_value()
@@ -697,7 +704,7 @@ bool pawnio_status(std::wstring& text, int& state);
 void install_driver_step(const std::wstring& exe);
 
 bool install_product(const std::wstring& dir, bool create_desktop, bool create_startmenu,
-                     bool elevated_allowed_system, std::wstring& status, bool& error)
+                     bool elevated_allowed_system, int startup, std::wstring& status, bool& error)
 {
     error = false;
     auto fail = [&](const std::wstring& msg) {
@@ -729,7 +736,12 @@ bool install_product(const std::wstring& dir, bool create_desktop, bool create_s
     if (create_startmenu)
         create_link(startmenu_lnk(elevated_allowed_system), exe, dir, kAppDescription, exe);
     if (elevated_allowed_system) {
-        update_run_value_if_present(exe);
+        if (startup > 0)
+            set_run_value(exe);
+        else if (startup < 0)
+            delete_run_value();
+        else
+            update_run_value_if_present(exe);
         // (Re)create the elevated task for the fixed installed exe: a task
         // left over from an older install location would keep starting the
         // old executable, and deleting it would make the next visible launch
@@ -1359,6 +1371,9 @@ void paint_setup_dc(SetupState& st, HDC dc, int w, int h)
     y += st.s(30);
     st.rc_opt3 = RECT{ left, y, right, y + st.s(26) };
     checkbox(st.rc_opt3, L"Launch LightAPM after installing", st.opt_launch);
+    y += st.s(30);
+    st.rc_opt4 = RECT{ left, y, right, y + st.s(26) };
+    checkbox(st.rc_opt4, L"Start with Windows (minimized to tray)", st.opt_startup);
     y += st.s(34);
     if (!st.status.empty()) {
         draw_wrapped(c, st.fonts.small_strong, st.status, RECT{ left, y, right, y + st.s(44) },
@@ -1393,8 +1408,8 @@ void do_install(SetupState& st)
     InvalidateRect(st.hwnd, nullptr, FALSE);
     UpdateWindow(st.hwnd);
     const bool system = !g_opt.no_system && g_opt.elevated;
-    const bool ok = install_product(st.install_dir, st.opt_desktop, st.opt_start_menu, system, st.status,
-                                    st.status_error);
+    const bool ok = install_product(st.install_dir, st.opt_desktop, st.opt_start_menu, system,
+                                    st.opt_startup ? 1 : -1, st.status, st.status_error);
     st.install_ok = ok;
     st.stage = SetupState::Stage::Done;
     InvalidateRect(st.hwnd, nullptr, FALSE);
@@ -1529,6 +1544,11 @@ LRESULT CALLBACK setup_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
+            if (in_row(st->rc_opt4)) {
+                st->opt_startup = !st->opt_startup;
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (in(st->rc_primary)) {
                 if (!g_opt.elevated && !g_opt.no_system) {
                     std::wstring extra = L"--continue";
@@ -1538,6 +1558,7 @@ LRESULT CALLBACK setup_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
                         extra += L" --no-startmenu";
                     if (!st->opt_launch)
                         extra += L" --no-launch";
+                    extra += st->opt_startup ? L" --startup" : L" --no-startup";
                     if (!g_opt.dir_override.empty())
                         extra += L" --dir \"" + g_opt.dir_override + L"\"";
                     if (!elevate_and_relaunch(extra)) {
@@ -1612,6 +1633,10 @@ Options parse_options()
             o.no_launch = true;
         else if (a == L"--launch")
             o.launch_after_install = true;
+        else if (a == L"--startup")
+            o.startup = 1;
+        else if (a == L"--no-startup")
+            o.startup = -1;
         else if (a == L"--remove-data")
             o.uninstall_remove_data = true;
         else if (a == L"--uninstall-continue")
@@ -1692,6 +1717,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                     args += L" --no-launch";
                 if (g_opt.launch_after_install)
                     args += L" --launch";
+                if (g_opt.startup > 0)
+                    args += L" --startup";
+                else if (g_opt.startup < 0)
+                    args += L" --no-startup";
             }
             if (g_opt.uninstall_mode) {
                 DWORD code = 1;
@@ -1719,7 +1748,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         bool error = false;
         const bool ok = install_product(dir, !g_opt.no_shortcuts && !g_opt.no_desktop,
                                         !g_opt.no_shortcuts && !g_opt.no_startmenu,
-                                        !g_opt.no_system && g_opt.elevated, status, error);
+                                        !g_opt.no_system && g_opt.elevated, g_opt.startup, status,
+                                        error);
         if (ok && g_opt.launch_after_install && !g_opt.no_launch)
             launch_app_unelevated(join_ws(dir, L"LightAPM.exe"));
         if (!ok && g_opt.launch_after_install)
@@ -1755,6 +1785,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         st->opt_desktop = !g_opt.no_desktop && !g_opt.no_shortcuts;
         st->opt_start_menu = !g_opt.no_startmenu && !g_opt.no_shortcuts;
         st->opt_launch = !g_opt.no_launch;
+        if (g_opt.startup > 0)
+            st->opt_startup = true;
+        else if (g_opt.startup < 0)
+            st->opt_startup = false;
+        else
+            st->opt_startup = st->installed_before && run_value_exists();
     }
     st->opt_remove_data = g_opt.uninstall_remove_data;
     if (st->mode == SetupState::Mode::Install)
@@ -1772,7 +1808,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     RegisterClassExW(&wc);
 
     const int cw = st->s(560);
-    const int ch = st->s(st->mode == SetupState::Mode::Install ? 520 : 396);
+    const int ch = st->s(st->mode == SetupState::Mode::Install ? 560 : 396);
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE;

@@ -20,6 +20,7 @@
 #include "main_window.h"
 #include "overlay.h"
 #include "settings.h"
+#include "shortcuts.h"
 #include "storage.h"
 #include "theme.h"
 #include "tray.h"
@@ -117,6 +118,7 @@ public:
     int fps() const { return fps_; }
     const HardwareReading& hardware() const { return hardware_; }
     bool startup_enabled_live() const;
+    bool shortcut_enabled_live(ShortcutKind kind) const;
     void save_settings_now();
     const UpdateUiState& update_state() const { return update_state_; }
     bool update_busy() const;
@@ -146,6 +148,8 @@ public:
     void check_for_updates();
     void install_update();
     void set_startup(bool enabled);
+    void set_shortcut(ShortcutKind kind, bool enabled);
+    bool open_repo_link();
     void set_overlay_opacity(int percent, bool save);
     void set_overlay_scale(int percent, bool save);
     void set_overlay_anchor(int anchor);
@@ -158,6 +162,7 @@ public:
 private:
     void tick();
     void refresh_ui();
+    void capture_window_placement();
     void publish_lightlink_state();
     void poll_lightlink_commands();
     void handle_lightlink_command(const char* cmd);

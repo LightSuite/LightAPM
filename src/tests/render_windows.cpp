@@ -1247,6 +1247,11 @@ int ux_main(FlowCtx& ctx)
                       MainWindow::ID_CHECK_KEYBOARD &&
                   mw.hit_test(rect_center(mw.rc_toggle_[3])) ==
                       MainWindow::ID_CHECK_STARTUP &&
+                  mw.hit_test(rect_center(mw.rc_shortcut_toggle_[0])) ==
+                      MainWindow::ID_SHORTCUT_DESKTOP &&
+                  mw.hit_test(rect_center(mw.rc_shortcut_toggle_[1])) ==
+                      MainWindow::ID_SHORTCUT_STARTMENU &&
+                  mw.hit_test(rect_center(mw.rc_about_link_)) == MainWindow::ID_ABOUT_LINK &&
                   mw.hit_test(rect_center(mw.rc_idle_timeout_)) ==
                       MainWindow::ID_IDLE_TIMEOUT &&
                   mw.hit_test(rect_center(mw.rc_opacity_hit_)) ==
@@ -1277,10 +1282,32 @@ int ux_main(FlowCtx& ctx)
                   mw.rc_overlay_up_[0].right - mw.rc_overlay_up_[0].left == mw.s(28) &&
                   mw.rc_overlay_up_[0].bottom - mw.rc_overlay_up_[0].top == mw.s(24) &&
                   mw.rc_idle_timeout_.bottom - mw.rc_idle_timeout_.top == mw.s(32) &&
-                  mw.rc_idle_timeout_.right ==
-                      mw.rc_options_.left + mw.s(16) + mw.s(364) &&
+                  mw.rc_idle_timeout_.right == mw.rc_options_.right - mw.s(16) &&
                   mw.rc_admin_.bottom - mw.rc_admin_.top == mw.s(32) &&
                   mw.rc_admin_.right == mw.rc_options_.right - mw.s(16) &&
+                  mw.rc_toggle_[0].right - mw.rc_toggle_[0].left == mw.s(40) &&
+                  mw.rc_toggle_[0].bottom - mw.rc_toggle_[0].top == mw.s(20) &&
+                  mw.rc_toggle_[0].right == mw.rc_check_[0].right &&
+                  mw.rc_toggle_[3].right == mw.rc_check_[3].right &&
+                  mw.rc_check_[0].bottom - mw.rc_check_[0].top == mw.s(36) &&
+                  mw.rc_check_[0].top == mw.rc_options_.top + mw.s(84) &&
+                  mw.rc_check_[3].top == mw.rc_options_.top + mw.s(84) &&
+                  mw.rc_shortcut_[0].top == mw.rc_options_.top + mw.s(120) &&
+                  mw.rc_shortcut_[1].top == mw.rc_options_.top + mw.s(156) &&
+                  mw.rc_shortcut_[0].bottom - mw.rc_shortcut_[0].top == mw.s(36) &&
+                  mw.rc_shortcut_toggle_[0].right - mw.rc_shortcut_toggle_[0].left ==
+                      mw.s(40) &&
+                  mw.rc_shortcut_toggle_[0].bottom - mw.rc_shortcut_toggle_[0].top ==
+                      mw.s(20) &&
+                  mw.rc_shortcut_toggle_[0].right == mw.rc_shortcut_[0].right &&
+                  mw.rc_shortcut_toggle_[1].right == mw.rc_shortcut_[1].right &&
+                  mw.rc_options_.bottom == mw.s(1108) &&
+                  mw.rc_about_.top == mw.rc_options_.bottom + mw.s(12) &&
+                  mw.rc_about_.bottom == mw.s(1216) &&
+                  mw.rc_about_.bottom + mw.s(12) <=
+                      mw.s(MainWindow::kLogicalHeight - 16 - 16) &&
+                  mw.rc_about_link_.bottom - mw.rc_about_link_.top == mw.s(32) &&
+                  mw.rc_about_link_.right == mw.rc_options_.right - mw.s(16) &&
                   mw.rc_clear_.bottom - mw.rc_clear_.top == mw.s(32) &&
                   mw.rc_overlay_reset_.bottom - mw.rc_overlay_reset_.top == mw.s(32),
               "polish-layout-metrics");
@@ -1318,6 +1345,24 @@ int ux_main(FlowCtx& ctx)
                   mw.pressed_id_ == MainWindow::ID_NONE &&
                   mw.hit_test(rect_center(mw.rc_toggle_[3])) == MainWindow::ID_CHECK_STARTUP,
               "startup-click-inert-in-dev");
+
+    // Shortcut rows: DEV wall blocks creation/removal (no filesystem writes).
+    main_click_rect(mw, mw.rc_shortcut_toggle_[0]);
+    main_click_rect(mw, mw.rc_shortcut_toggle_[1]);
+    ctx.check(!app.shortcut_enabled_live(ShortcutKind::Desktop) &&
+                  !app.shortcut_enabled_live(ShortcutKind::StartMenu) &&
+                  mw.pressed_id_ == MainWindow::ID_NONE &&
+                  mw.hit_test(rect_center(mw.rc_shortcut_toggle_[0])) ==
+                      MainWindow::ID_SHORTCUT_DESKTOP &&
+                  mw.hit_test(rect_center(mw.rc_shortcut_toggle_[1])) ==
+                      MainWindow::ID_SHORTCUT_STARTMENU,
+              "shortcut-click-inert-in-dev");
+
+    // About & credits link: DEV wall blocks ShellExecute (no browser launch).
+    main_click_rect(mw, mw.rc_about_link_);
+    ctx.check(!app.open_repo_link() && mw.pressed_id_ == MainWindow::ID_NONE &&
+                  mw.hit_test(rect_center(mw.rc_about_link_)) == MainWindow::ID_ABOUT_LINK,
+              "about-link-dev-blocked");
 
     // Overlay buttons: click-through, box, anchor cycle, show/hide.
     main_click_rect(mw, mw.rc_click_through_);
@@ -1889,6 +1934,11 @@ int ux_edge(FlowCtx& ctx)
                   app.hardware().cpu_temp_deci_c == 1000,
               "extreme-main-state");
     ctx.check(mw.hit_test(rect_center(mw.rc_toggle_[3])) == MainWindow::ID_CHECK_STARTUP &&
+                  mw.hit_test(rect_center(mw.rc_shortcut_toggle_[0])) ==
+                      MainWindow::ID_SHORTCUT_DESKTOP &&
+                  mw.hit_test(rect_center(mw.rc_shortcut_toggle_[1])) ==
+                      MainWindow::ID_SHORTCUT_STARTMENU &&
+                  mw.hit_test(rect_center(mw.rc_about_link_)) == MainWindow::ID_ABOUT_LINK &&
                   mw.hit_test(rect_center(mw.rc_overlay_)) == MainWindow::ID_OVERLAY,
               "extreme-main-hit-map");
 

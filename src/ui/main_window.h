@@ -21,7 +21,7 @@ class MainWindow {
 public:
     static const wchar_t* class_name();
     static constexpr int kLogicalWidth = 672;
-    static constexpr int kLogicalHeight = 1000;
+    static constexpr int kLogicalHeight = 1260;
 
     void create(App* app, HINSTANCE instance);
     void destroy();
@@ -48,6 +48,9 @@ private:
         ID_CHECK_MOUSE,
         ID_CHECK_INJECTED,
         ID_CHECK_STARTUP,
+        ID_SHORTCUT_DESKTOP,
+        ID_SHORTCUT_STARTMENU,
+        ID_ABOUT_LINK,
         ID_SLIDER_OPACITY,
         ID_SLIDER_SCALE,
         ID_OVERLAY_RESET,
@@ -84,6 +87,8 @@ private:
         bool box_overlay = false;
         OverlayLayout overlay_layout{};
         bool startup = false;
+        bool shortcut_desktop = false;
+        bool shortcut_start_menu = false;
         bool count_keyboard = false;
         bool count_mouse = false;
         bool ignore_injected = false;
@@ -214,6 +219,11 @@ private:
     // Single source of truth shared by paint and hit-test for the 4 on/off
     // settings rows; computed in layout() from rc_check_[].
     RECT rc_toggle_[4]{};
+    RECT rc_shortcut_[2]{};
+    RECT rc_shortcut_toggle_[2]{};
+    RECT rc_about_{};
+    RECT rc_about_link_{};
+    bool restore_maximized_ = false;
     RECT rc_opacity_track_{};
     RECT rc_scale_track_{};
     RECT rc_opacity_hit_{};

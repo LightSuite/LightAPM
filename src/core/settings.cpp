@@ -106,6 +106,14 @@ void settings_clamp(AppSettings& settings)
         settings.overlay_x = kOverlayPosUnset;
         settings.overlay_y = kOverlayPosUnset;
     }
+    if ((settings.window_x == kOverlayPosUnset) != (settings.window_y == kOverlayPosUnset)) {
+        settings.window_x = kOverlayPosUnset;
+        settings.window_y = kOverlayPosUnset;
+    }
+    if (settings.window_w < 0)
+        settings.window_w = 0;
+    if (settings.window_h < 0)
+        settings.window_h = 0;
 }
 
 AppSettings settings_from_text(const std::string& text)
@@ -188,6 +196,21 @@ AppSettings settings_from_text(const std::string& text)
         } else if (key == "tray_quick_panel") {
             if (parse_bool(value, flag))
                 settings.tray_quick_panel = flag;
+        } else if (key == "window_x") {
+            if (parse_int(value, number))
+                settings.window_x = number;
+        } else if (key == "window_y") {
+            if (parse_int(value, number))
+                settings.window_y = number;
+        } else if (key == "window_w") {
+            if (parse_int(value, number))
+                settings.window_w = number;
+        } else if (key == "window_h") {
+            if (parse_int(value, number))
+                settings.window_h = number;
+        } else if (key == "window_maximized") {
+            if (parse_bool(value, flag))
+                settings.window_maximized = flag;
         }
     }
 
@@ -248,6 +271,18 @@ std::string settings_to_text(const AppSettings& settings)
         out += std::to_string(settings.overlay_x);
         out += "\noverlay_y=";
         out += std::to_string(settings.overlay_y);
+    }
+    if (settings.window_x != kOverlayPosUnset && settings.window_y != kOverlayPosUnset) {
+        out += "\nwindow_x=";
+        out += std::to_string(settings.window_x);
+        out += "\nwindow_y=";
+        out += std::to_string(settings.window_y);
+        out += "\nwindow_w=";
+        out += std::to_string(settings.window_w);
+        out += "\nwindow_h=";
+        out += std::to_string(settings.window_h);
+        out += "\nwindow_maximized=";
+        out += flag(settings.window_maximized);
     }
     out += "\n";
     return out;

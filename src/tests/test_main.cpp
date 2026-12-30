@@ -420,6 +420,8 @@ static void test_settings_parse_and_clamp()
     CHECK(defaults.overlay_anchor == kOverlayAnchorTopRight);
     CHECK(defaults.session_idle_seconds == kSessionIdleSecondsDefault);
     CHECK(defaults.tray_quick_panel);
+    CHECK(defaults.window_x == kOverlayPosUnset && defaults.window_y == kOverlayPosUnset);
+    CHECK(!defaults.window_maximized);
     CHECK(!overlay_position_is_set(defaults));
 
     const std::string text =
@@ -504,6 +506,21 @@ static void test_settings_parse_and_clamp()
     CHECK(roundtrip.overlay_y == full.overlay_y);
     CHECK(roundtrip.session_idle_seconds == full.session_idle_seconds);
     CHECK(roundtrip.tray_quick_panel == full.tray_quick_panel);
+
+    AppSettings with_window = defaults;
+    with_window.window_x = -320;
+    with_window.window_y = 140;
+    with_window.window_w = 700;
+    with_window.window_h = 1030;
+    with_window.window_maximized = true;
+    AppSettings window_roundtrip = settings_from_text(settings_to_text(with_window));
+    CHECK(window_roundtrip.window_x == -320);
+    CHECK(window_roundtrip.window_y == 140);
+    CHECK(window_roundtrip.window_w == 700);
+    CHECK(window_roundtrip.window_h == 1030);
+    CHECK(window_roundtrip.window_maximized);
+    const AppSettings bad_window = settings_from_text("window_x=50\nwindow_w=-4\n");
+    CHECK(bad_window.window_x == kOverlayPosUnset && bad_window.window_w == 0);
 
     AppSettings anchored = defaults;
     anchored.overlay_anchor = kOverlayAnchorBottomLeft;
