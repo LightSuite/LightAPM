@@ -91,13 +91,20 @@ constexpr int kCardPadding = 16;
 constexpr int kCardGap = 12;
 constexpr int kHeaderRowHeight = 32;
 constexpr int kMinButtonWidth = 96;
-constexpr int kOverlayCardWidth = 300;
 constexpr int kOverlayRowHeight = 28;
 constexpr int kOverlayArrowWidth = 28;
 constexpr int kOverlayArrowHeight = 24;
 constexpr int kOverlayHeaderGap = 12;
 constexpr int kIdleBoxHeight = 32;
 constexpr int kIdleBoxWidth = 96;
+// Two-column main-window card heights (logical 96-DPI px), derived from the
+// shared spacing/row tokens so paint and hit-test stay on one layout.
+constexpr int kStatCardHeight = 58;
+constexpr int kActivityCardHeight = 120;
+constexpr int kOverlayCardHeight =
+    kCardPadding + kHeaderRowHeight + kOverlayHeaderGap +
+    kOverlayItemCount * kOverlayRowHeight + kCardPadding; // 356
+constexpr int kRecordsCardHeight = 356;
 // Options card vertical grid (offsets from rc_options_.top). Every row in
 // the Options card shares kOptionRowHeight so toggles, sliders, dropdown and
 // action rows align on one stable rhythm.
@@ -450,11 +457,16 @@ void MainWindow::hide()
 {
     if (hwnd_)
         ShowWindow(hwnd_, SW_HIDE);
+    // The double-buffered canvas + DirectWrite target (~8 MB at 96 DPI, more
+    // when scaled) is only needed while the window is on screen.
+    canvas_.discard();
 }
 
 bool MainWindow::is_visible() const
 {
-    return hwnd_ && IsWindowVisible(hwnd_);
+    // A minimized window is still WS_VISIBLE; treat it as hidden so minimized
+    // LightAPM does not keep repainting or forcing hardware polling mid-game.
+    return hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
 }
 
 void MainWindow::invalidate_all()
@@ -469,45 +481,51 @@ void MainWindow::layout()
 {
     const int x0 = s(kWindowMargin);
     const int x1 = s(kLogicalWidth - kWindowMargin);
+    const int column_gap = s(kColumnGap);
+    const int column_w = (x1 - x0 - column_gap) / 2;
+    const int left_x0 = x0;
+    const int left_x1 = left_x0 + column_w;
+    const int right_x0 = left_x1 + column_gap;
+    const int right_x1 = x1;
 
     const int button_gap = s(8);
     /* Now/History tabs are temporarily hidden; APM takes the top card slot. */
     rc_tab_now_ = { x0, s(16), x0 + (x1 - x0 - button_gap) / 2, s(48) };
     rc_tab_history_ = { rc_tab_now_.right + button_gap, s(16), x1, s(48) };
 
-    rc_hero_ = { x0, s(16), x1, s(74) };
-
-    rc_graph_ = { x0, s(82), x1, s(202) };
+    // Left column: live stats, activity, overlay controls/items and credits.
+    rc_hero_ = { left_x0, s(16), left_x1, s(16 + kStatCardHeight) };
+    rc_hardware_ = { left_x0, rc_hero_.bottom + s(kCardGap), left_x1,
+                     rc_hero_.bottom + s(kCardGap + kStatCardHeight) };
+    rc_graph_ = { left_x0, rc_hardware_.bottom + s(kCardGap), left_x1,
+                  rc_hardware_.bottom + s(kCardGap + kActivityCardHeight) };
     rc_plot_ = { rc_graph_.left + s(64), rc_graph_.top + s(40),
                  rc_graph_.right - s(16), rc_graph_.bottom - s(14) };
 
-    rc_hardware_ = { x0, s(210), x1, s(268) };
+    // Overlay action buttons: 2x2 grid so long anchor labels fit the column.
+    const int action_h = s(kHeaderRowHeight);
+    const int action_w = (left_x1 - left_x0 - button_gap) / 2;
+    const int action_top = rc_graph_.bottom + s(kCardGap);
+    rc_overlay_box_ = { left_x0, action_top, left_x0 + action_w, action_top + action_h };
+    rc_click_through_ = { rc_overlay_box_.right + button_gap, action_top, left_x1,
+                          action_top + action_h };
+    const int action_row2 = action_top + action_h + button_gap;
+    rc_anchor_ = { left_x0, action_row2, left_x0 + action_w, action_row2 + action_h };
+    rc_overlay_ = { rc_anchor_.right + button_gap, action_row2, left_x1,
+                    action_row2 + action_h };
 
-    const int button_width = (x1 - x0 - button_gap * 3) / 4;
-    rc_overlay_box_ = { x0, s(276), x0 + button_width, s(308) };
-    rc_click_through_ = { rc_overlay_box_.right + button_gap, s(276),
-                          rc_overlay_box_.right + button_gap + button_width, s(308) };
-    rc_anchor_ = { rc_click_through_.right + button_gap, s(276),
-                   rc_click_through_.right + button_gap + button_width, s(308) };
-    rc_overlay_ = { rc_anchor_.right + button_gap, s(276),
-                    rc_anchor_.right + button_gap + button_width, s(308) };
-
-    const int side_top = s(316);
-    const int side_bottom = s(672);
-    rc_overlay_items_ = { x0, side_top, x0 + s(kOverlayCardWidth), side_bottom };
-    rc_records_ = { rc_overlay_items_.right + s(12), side_top, x1, side_bottom };
-    const int header_top = side_top + s(kCardPadding);
-    const int header_bottom = header_top + s(kHeaderRowHeight);
+    rc_overlay_items_ = { left_x0, rc_anchor_.bottom + s(kCardGap), left_x1,
+                          rc_anchor_.bottom + s(kCardGap + kOverlayCardHeight) };
+    const int overlay_header_top = rc_overlay_items_.top + s(kCardPadding);
+    const int overlay_header_bottom = overlay_header_top + s(kHeaderRowHeight);
     rc_overlay_reset_ = { rc_overlay_items_.right - s(kCardPadding) - s(kMinButtonWidth),
-                          header_top, rc_overlay_items_.right - s(kCardPadding),
-                          header_bottom };
-    rc_clear_ = { rc_records_.right - s(kCardPadding) - s(kMinButtonWidth),
-                  header_top, rc_records_.right - s(kCardPadding), header_bottom };
+                          overlay_header_top, rc_overlay_items_.right - s(kCardPadding),
+                          overlay_header_bottom };
 
     {
         const int inner_x = rc_overlay_items_.left + s(kCardPadding);
         const int inner_right = rc_overlay_items_.right - s(kCardPadding);
-        const int rows_top = header_bottom + s(kOverlayHeaderGap);
+        const int rows_top = overlay_header_bottom + s(kOverlayHeaderGap);
         const int arrow_w = s(kOverlayArrowWidth);
         const int arrow_h = s(kOverlayArrowHeight);
         for (int i = 0; i < kOverlayItemCount; ++i) {
@@ -523,7 +541,8 @@ void MainWindow::layout()
         }
     }
 
-    rc_options_ = { x0, s(680), x1, s(680 + kOptionsCardHeight) };
+    // Right column: options and records.
+    rc_options_ = { right_x0, s(16), right_x1, s(16 + kOptionsCardHeight) };
     {
         const int inner_x = rc_options_.left + s(kCardPadding);
         const int inner_right = rc_options_.right - s(kCardPadding);
@@ -611,8 +630,17 @@ void MainWindow::layout()
         layout_system_actions();
     }
 
-    rc_about_ = { x0, rc_options_.bottom + s(kCardGap), x1,
-                  rc_options_.bottom + s(kCardGap) + s(kAboutCardHeight) };
+    rc_records_ = { right_x0, rc_options_.bottom + s(kCardGap), right_x1,
+                    rc_options_.bottom + s(kCardGap + kRecordsCardHeight) };
+    {
+        const int records_header_top = rc_records_.top + s(kCardPadding);
+        rc_clear_ = { rc_records_.right - s(kCardPadding) - s(kMinButtonWidth),
+                      records_header_top, rc_records_.right - s(kCardPadding),
+                      records_header_top + s(kHeaderRowHeight) };
+    }
+
+    rc_about_ = { left_x0, rc_overlay_items_.bottom + s(kCardGap), left_x1,
+                  rc_overlay_items_.bottom + s(kCardGap + kAboutCardHeight) };
     {
         const int inner_right = rc_about_.right - s(kCardPadding);
         const SIZE link_size = canvas_.text_size(font_button_, L"LightAPM on GitHub");
@@ -624,7 +652,7 @@ void MainWindow::layout()
 
     rc_history_summary_ = { x0, s(52), x1, s(142) };
     rc_history_list_ = { x0, s(150), x1, s(720) };
-    rc_history_detail_ = { x0, s(728), x1, s(850) };
+    rc_history_detail_ = { x0, s(728), x1, s(836) };
     rc_history_clear_ = { rc_history_list_.right - s(14) - s(48),
                           rc_history_list_.top + s(9),
                           rc_history_list_.right - s(14),
@@ -774,7 +802,7 @@ MainWindow::DrawState MainWindow::current_draw_state() const
 
 void MainWindow::refresh()
 {
-    if (!hwnd_ || !IsWindowVisible(hwnd_))
+    if (!is_visible())
         return;
     const DrawState state = current_draw_state();
     if (has_draw_state_ && state == last_draw_state_)
@@ -2196,6 +2224,11 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wparam, LPARAM lparam)
     case WM_ERASEBKGND:
         return 1;
 
+    case WM_SIZE:
+        if (wparam == SIZE_MINIMIZED)
+            canvas_.discard();
+        return 0;
+
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
@@ -2257,6 +2290,11 @@ LRESULT MainWindow::handle(UINT msg, WPARAM wparam, LPARAM lparam)
     case WM_DISPLAYCHANGE:
         sync_ui_scale(nullptr, true);
         return 0;
+
+    case WM_POWERBROADCAST:
+        if (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND)
+            invalidate_all();
+        return TRUE;
 
     case WM_MOVE:
         if (!adjusting_window_ && last_monitor_) {

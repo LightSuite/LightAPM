@@ -90,6 +90,24 @@ bool overlay_uses_hardware(const OverlayLayout& layout)
     return false;
 }
 
+bool overlay_uses_usage(const OverlayLayout& layout)
+{
+    for (OverlayItem item : layout.order) {
+        if (!overlay_item_enabled(layout, item))
+            continue;
+        switch (item) {
+        case OverlayItem::CpuUsage:
+        case OverlayItem::GpuUsage:
+        case OverlayItem::RamUsage:
+        case OverlayItem::VramUsage:
+            return true;
+        default:
+            break;
+        }
+    }
+    return false;
+}
+
 bool is_process_elevated()
 {
     HANDLE token = nullptr;
@@ -234,6 +252,18 @@ static bool read_pending_update(const std::wstring& path, std::wstring& asset_na
     return !asset_name.empty() && !file_path.empty();
 }
 
+std::string App::foreground_app_cached(int64_t wall_ms)
+{
+    HWND fg = GetForegroundWindow();
+    if (fg && fg == foreground_hwnd_cache_ &&
+        wall_ms - foreground_app_cache_ms_ < 1000)
+        return foreground_app_cache_;
+    foreground_hwnd_cache_ = fg;
+    foreground_app_cache_ms_ = wall_ms;
+    foreground_app_cache_ = foreground_app_name();
+    return foreground_app_cache_;
+}
+
 App::~App()
 {
     shutdown();
@@ -325,6 +355,7 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
     last_tick_wall_ms_ = wall_now_ms();
     last_tooltip_ms_ = 0;
     last_ui_refresh_ms_ = 0;
+    last_link_ms_ = 0;
 
     icon_big_ = LoadIconW(instance_, MAKEINTRESOURCEW(101));
     icon_small_ = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(101), IMAGE_ICON,
@@ -429,9 +460,20 @@ bool App::init(HINSTANCE instance, bool start_minimized, bool start_silent, bool
     return true;
 }
 
+void App::discard_pending_update_events()
+{
+    HWND hwnd = main_window_.hwnd();
+    if (!hwnd)
+        return;
+    MSG msg{};
+    while (PeekMessageW(&msg, hwnd, kAppUpdateMessage, kAppUpdateMessage, PM_REMOVE))
+        delete reinterpret_cast<UpdateWorkerEvent*>(msg.lParam);
+}
+
 void App::shutdown()
 {
     stop_update_worker();
+    discard_pending_update_events();
     hardware_monitor_stop();
     hardware_ = HardwareReading{};
     fps_monitor_stop();
@@ -475,6 +517,7 @@ void App::request_quit()
     if (quitting_)
         return;
     stop_update_worker();
+    discard_pending_update_events();
     hardware_monitor_stop();
     hardware_ = HardwareReading{};
     fps_monitor_stop();
@@ -879,7 +922,7 @@ void App::tick()
             ++action_count;
         }
         if (action_count > 0) {
-            note_app_actions(foreground_app_name(), action_count);
+            note_app_actions(foreground_app_cached(wall), action_count);
             checkpoint_dirty_ = true;
         }
         engine_.advance(session_now_ms_);
@@ -920,10 +963,19 @@ void App::tick()
             main_window_.is_visible() || quick_panel_open_ || session_active_ ||
             (settings_.overlay_visible && overlay_uses_hardware(settings_.overlay_layout));
         hardware_monitor_set_active(hardware_needed);
+        // Only surfaces that actually show CPU/GPU/RAM/VRAM usage pay for the
+        // expensive GPU Engine / Adapter Memory PDH counter walk.
+        const bool usage_needed =
+            main_window_.is_visible() ||
+            (settings_.overlay_visible && overlay_uses_usage(settings_.overlay_layout));
+        hardware_monitor_set_usage_active(usage_needed);
         hardware_ = hardware_monitor_read();
         accumulate_session_temps();
         refresh_ui();
-        if (!apm_dev_mode()) {
+        // LightLink polls the command directory and publishes state; 1 Hz
+        // keeps the disk/shell chatter off the 4 Hz overlay path during games.
+        if (!apm_dev_mode() && (last_link_ms_ == 0 || wall - last_link_ms_ >= 1000)) {
+            last_link_ms_ = wall;
             poll_lightlink_commands();
             publish_lightlink_state();
         }
@@ -931,15 +983,41 @@ void App::tick()
 
     if (wall - last_tooltip_ms_ >= 1000) {
         last_tooltip_ms_ = wall;
-        update_tooltip(false);
+        // Shell tray IPC is pointless while a fullscreen game hides the
+        // taskbar; resume on the next tick after alt-tab/close/minimize.
+        if (!fullscreen_game_foreground())
+            update_tooltip(false);
     }
+}
+
+bool App::fullscreen_game_foreground() const
+{
+    HWND fg = GetForegroundWindow();
+    if (!fg || fg == main_window_.hwnd())
+        return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    if (pid == 0 || pid == GetCurrentProcessId())
+        return false;
+    RECT wr{};
+    if (!GetWindowRect(fg, &wr))
+        return false;
+    HMONITOR monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!monitor || !GetMonitorInfoW(monitor, &info))
+        return false;
+    return wr.left <= info.rcMonitor.left && wr.top <= info.rcMonitor.top &&
+           wr.right >= info.rcMonitor.right && wr.bottom >= info.rcMonitor.bottom;
 }
 
 void App::on_timer()
 {
     tick();
+    // Sensor readiness opens the driver device; 5 s is plenty for a status
+    // row and avoids a per-second kernel query while the main window is open.
     if (main_window_.is_visible() &&
-        GetTickCount64() - sensor_status_tick_ms_ >= 1000)
+        GetTickCount64() - sensor_status_tick_ms_ >= 5000)
         refresh_sensor_status();
 }
 
@@ -1568,6 +1646,16 @@ void App::update_fps()
         fps_ = 0;
         return;
     }
+    if (fps_monitor_session_lost()) {
+        // The ETW session died under us (stopped externally or reset by
+        // Windows under load). Reopen it quietly, never prompting/relaunching
+        // from the 4 Hz path.
+        if (!fps_monitor_recover()) {
+            fps_available_ = false;
+            fps_ = 0;
+            return;
+        }
+    }
     std::uint32_t pid = 0;
     HWND foreground = GetForegroundWindow();
     if (foreground) {
@@ -1827,6 +1915,7 @@ void App::show_main()
     }
     main_window_.show();
     hardware_monitor_set_active(true);
+    hardware_monitor_set_usage_active(true);
     refresh_sensor_status();
     refresh_ui();
 }

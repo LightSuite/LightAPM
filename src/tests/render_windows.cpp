@@ -1273,9 +1273,23 @@ int ux_main(FlowCtx& ctx)
                       MainWindow::ID_NONE,
               "end-arrows-disabled-hit-none");
     ctx.check(mw.rc_overlay_items_.left == mw.s(16) &&
-                  mw.rc_records_.right == mw.s(MainWindow::kLogicalWidth - 16) &&
-                  mw.rc_records_.top == mw.rc_overlay_items_.top &&
-                  mw.rc_records_.bottom == mw.rc_overlay_items_.bottom &&
+                  mw.rc_overlay_items_.right == mw.s(568) &&
+                  mw.rc_options_.left == mw.s(592) &&
+                  mw.rc_options_.left - mw.rc_overlay_items_.right == mw.s(24) &&
+                  mw.rc_options_.right == mw.s(MainWindow::kLogicalWidth - 16) &&
+                  mw.rc_records_.left == mw.rc_options_.left &&
+                  mw.rc_records_.right == mw.rc_options_.right &&
+                  mw.rc_records_.top == mw.rc_options_.bottom + mw.s(12) &&
+                  mw.rc_records_.bottom == mw.s(812) &&
+                  mw.rc_hero_.right == mw.rc_overlay_items_.right &&
+                  mw.rc_hardware_.right == mw.rc_overlay_items_.right &&
+                  mw.rc_graph_.right == mw.rc_overlay_items_.right &&
+                  mw.rc_overlay_box_.right + mw.s(8) == mw.rc_click_through_.left &&
+                  mw.rc_click_through_.right == mw.rc_overlay_items_.right &&
+                  mw.rc_anchor_.top == mw.rc_overlay_box_.bottom + mw.s(8) &&
+                  mw.rc_overlay_.bottom == mw.rc_anchor_.bottom &&
+                  mw.rc_overlay_.right == mw.rc_overlay_items_.right &&
+                  mw.rc_overlay_items_.top == mw.rc_overlay_.bottom + mw.s(12) &&
                   mw.rc_overlay_row_[0].bottom - mw.rc_overlay_row_[0].top == mw.s(28) &&
                   mw.rc_overlay_items_.bottom -
                           mw.rc_overlay_row_[kOverlayItemCount - 1].bottom >= mw.s(12) &&
@@ -1301,14 +1315,21 @@ int ux_main(FlowCtx& ctx)
                       mw.s(20) &&
                   mw.rc_shortcut_toggle_[0].right == mw.rc_shortcut_[0].right &&
                   mw.rc_shortcut_toggle_[1].right == mw.rc_shortcut_[1].right &&
-                  mw.rc_options_.bottom == mw.s(1108) &&
-                  mw.rc_about_.top == mw.rc_options_.bottom + mw.s(12) &&
-                  mw.rc_about_.bottom == mw.s(1216) &&
+                  mw.rc_options_.top == mw.s(16) &&
+                  mw.rc_options_.bottom == mw.s(444) &&
+                  mw.rc_about_.left == mw.s(16) &&
+                  mw.rc_about_.right == mw.rc_overlay_items_.right &&
+                  mw.rc_about_.top == mw.rc_overlay_items_.bottom + mw.s(12) &&
+                  mw.rc_about_.bottom == mw.s(836) &&
                   mw.rc_about_.bottom + mw.s(12) <=
                       mw.s(MainWindow::kLogicalHeight - 16 - 16) &&
+                  mw.rc_records_.bottom + mw.s(12) <=
+                      mw.s(MainWindow::kLogicalHeight - 16 - 16) &&
                   mw.rc_about_link_.bottom - mw.rc_about_link_.top == mw.s(32) &&
-                  mw.rc_about_link_.right == mw.rc_options_.right - mw.s(16) &&
+                  mw.rc_about_link_.right == mw.rc_about_.right - mw.s(16) &&
+                  mw.rc_clear_.right == mw.rc_records_.right - mw.s(16) &&
                   mw.rc_clear_.bottom - mw.rc_clear_.top == mw.s(32) &&
+                  mw.rc_overlay_reset_.right == mw.rc_overlay_items_.right - mw.s(16) &&
                   mw.rc_overlay_reset_.bottom - mw.rc_overlay_reset_.top == mw.s(32),
               "polish-layout-metrics");
 

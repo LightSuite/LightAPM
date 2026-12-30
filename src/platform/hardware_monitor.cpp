@@ -31,7 +31,11 @@
 
 namespace {
 
-constexpr DWORD kHardwarePollMs = 250;
+/* Sensors refresh at the same 1 Hz cadence as Task Manager. The worker keeps
+   sampling during sessions (including while a game is foreground), and the
+   PDH GPU-engine/VRAM counter walk is the most expensive part; 1 Hz keeps it
+   off the game's frame-time hot path while remaining responsive. */
+constexpr DWORD kHardwarePollMs = 1000;
 constexpr DWORD kRetryGpuMs = 5000;
 constexpr DWORD kRetryPdhMs = 5000;
 constexpr DWORD kRetryHwinfoMs = 2000;
@@ -340,7 +344,7 @@ public:
     HardwareCollector& operator=(const HardwareCollector&) = delete;
 
     void start();
-    void sample(HardwareReading& out);
+    void sample(HardwareReading& out, bool include_gpu_usage);
     void reset_sample_baseline();
     void cleanup();
 
@@ -392,6 +396,12 @@ private:
     bool pdh_has_sample_ = false;
     std::uint64_t next_pdh_retry_ms_ = 0;
     std::vector<std::uint64_t> pdh_buffer_;
+    // Last GPU usage/VRAM reading kept while the expensive PDH walk is
+    // gated off, so opening the main window never flashes placeholders.
+    bool cached_gpu_usage_available_ = false;
+    int cached_gpu_usage_percent_ = 0;
+    bool cached_vram_usage_available_ = false;
+    int cached_vram_usage_percent_ = 0;
     std::uint64_t vram_total_bytes_ = 0;
     std::wstring vram_luid_key_;
     std::uint64_t next_vram_init_ms_ = 0;
@@ -451,7 +461,7 @@ void HardwareCollector::reset_sample_baseline()
     pdh_has_sample_ = false;
 }
 
-void HardwareCollector::sample(HardwareReading& out)
+void HardwareCollector::sample(HardwareReading& out, bool include_gpu_usage)
 {
     out = HardwareReading{};
     const std::uint64_t now = now_monotonic();
@@ -488,16 +498,24 @@ void HardwareCollector::sample(HardwareReading& out)
     }
 
     int value = 0;
-    if (collect_gpu_counters(now)) {
+    // GPU Engine / Adapter Memory PDH arrays enumerate every GPU engine of
+    // every process and are the heaviest part of a sample; skip them when no
+    // surface displays usage (for example overlay with only APM/FPS/temps
+    // while a session accumulates temperatures in the background).
+    if (include_gpu_usage && collect_gpu_counters(now)) {
         if (read_gpu_usage(value)) {
-            out.gpu_usage_available = true;
-            out.gpu_usage_percent = value;
+            cached_gpu_usage_available_ = true;
+            cached_gpu_usage_percent_ = value;
         }
         if (read_gpu_vram_usage(now, value)) {
-            out.vram_usage_available = true;
-            out.vram_usage_percent = value;
+            cached_vram_usage_available_ = true;
+            cached_vram_usage_percent_ = value;
         }
     }
+    out.gpu_usage_available = cached_gpu_usage_available_;
+    out.gpu_usage_percent = cached_gpu_usage_percent_;
+    out.vram_usage_available = cached_vram_usage_available_;
+    out.vram_usage_percent = cached_vram_usage_percent_;
     if (sample_gpu_temp(now, value)) {
         out.gpu_temp_available = true;
         out.gpu_temp_deci_c = value;
@@ -1178,14 +1196,19 @@ std::mutex g_snapshot_mutex;
 HardwareReading g_snapshot;
 HANDLE g_thread = nullptr;
 HANDLE g_stop_event = nullptr;
+HANDLE g_wake_event = nullptr;
 std::atomic<bool> g_running{ false };
 std::atomic<bool> g_active{ true };
+std::atomic<bool> g_usage_active{ true };
 
 DWORD WINAPI monitor_worker(LPVOID)
 {
+    // Background polling must never compete with a foreground game's threads.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     HardwareCollector collector;
     collector.start();
-    bool was_active = true;
+    bool was_active = false;
+    HANDLE waits[2] = { g_stop_event, g_wake_event };
     for (;;) {
         if (g_active.load(std::memory_order_relaxed)) {
             if (!was_active) {
@@ -1193,7 +1216,7 @@ DWORD WINAPI monitor_worker(LPVOID)
                 was_active = true;
             }
             HardwareReading reading;
-            collector.sample(reading);
+            collector.sample(reading, g_usage_active.load(std::memory_order_relaxed));
             reading.sampled_tick_ms = GetTickCount64();
             {
                 std::lock_guard<std::mutex> lock(g_snapshot_mutex);
@@ -1202,7 +1225,9 @@ DWORD WINAPI monitor_worker(LPVOID)
         } else {
             was_active = false;
         }
-        if (WaitForSingleObject(g_stop_event, kHardwarePollMs) == WAIT_OBJECT_0)
+        const DWORD wait = WaitForMultipleObjects(
+            2, waits, FALSE, was_active ? kHardwarePollMs : INFINITE);
+        if (wait == WAIT_OBJECT_0)
             break;
     }
     collector.cleanup();
@@ -1220,12 +1245,22 @@ bool hardware_monitor_start()
         g_snapshot = HardwareReading{};
     }
     g_stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!g_stop_event)
+    g_wake_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g_stop_event || !g_wake_event) {
+        if (g_stop_event)
+            CloseHandle(g_stop_event);
+        if (g_wake_event)
+            CloseHandle(g_wake_event);
+        g_stop_event = nullptr;
+        g_wake_event = nullptr;
         return false;
+    }
     g_thread = CreateThread(nullptr, 0, monitor_worker, nullptr, 0, nullptr);
     if (!g_thread) {
         CloseHandle(g_stop_event);
+        CloseHandle(g_wake_event);
         g_stop_event = nullptr;
+        g_wake_event = nullptr;
         return false;
     }
     g_running.store(true);
@@ -1242,6 +1277,8 @@ void hardware_monitor_stop()
     g_thread = nullptr;
     CloseHandle(g_stop_event);
     g_stop_event = nullptr;
+    CloseHandle(g_wake_event);
+    g_wake_event = nullptr;
     g_running.store(false);
 }
 
@@ -1252,7 +1289,16 @@ bool hardware_monitor_active()
 
 void hardware_monitor_set_active(bool active)
 {
-    g_active.store(active, std::memory_order_relaxed);
+    const bool was = g_active.exchange(active, std::memory_order_relaxed);
+    if (active && !was && g_wake_event)
+        SetEvent(g_wake_event);
+}
+
+void hardware_monitor_set_usage_active(bool active)
+{
+    const bool was = g_usage_active.exchange(active, std::memory_order_relaxed);
+    if (active && !was && g_wake_event)
+        SetEvent(g_wake_event);
 }
 
 HardwareReading hardware_monitor_read()

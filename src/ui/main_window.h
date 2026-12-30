@@ -20,8 +20,10 @@ class App;
 class MainWindow {
 public:
     static const wchar_t* class_name();
-    static constexpr int kLogicalWidth = 672;
-    static constexpr int kLogicalHeight = 1260;
+    // Two-column composition (left stats/overlay, right options/records):
+    // 16px margins, 24px column gap, 552px columns at 96 DPI.
+    static constexpr int kLogicalWidth = 1160;
+    static constexpr int kLogicalHeight = 880;
 
     void create(App* app, HINSTANCE instance);
     void destroy();

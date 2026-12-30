@@ -53,7 +53,7 @@ struct MeasureKeyHash {
         return h;
     }
 };
-constexpr size_t kMaxMeasureCache = 8192;
+constexpr size_t kMaxMeasureCache = 2048;
 std::unordered_map<MeasureKey, SIZE, MeasureKeyHash> g_measure_cache;
 
 struct LayoutKey {
@@ -96,7 +96,7 @@ struct LayoutEntry {
     int rel_bottom = 0;
     int created_width = 0;
 };
-constexpr size_t kMaxLayoutCache = 2048;
+constexpr size_t kMaxLayoutCache = 768;
 std::unordered_map<LayoutKey, LayoutEntry, LayoutKeyHash> g_layout_cache;
 
 template <typename Map>

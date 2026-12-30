@@ -74,9 +74,11 @@ void init_trace_properties(TraceProperties& tp, const wchar_t* name, ULONG flush
     tp.props.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
     tp.props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE |
                            (use_ms_timer ? EVENT_TRACE_USE_MS_FLUSH_TIMER : 0);
-    tp.props.BufferSize = 64;
-    tp.props.MinimumBuffers = 32;
-    tp.props.MaximumBuffers = 64;
+    // Event-ID filters keep only present events; 32 KiB x 16..32 buffers is
+    // ample headroom while cutting the kernel's nonpaged footprint vs 64x32..64.
+    tp.props.BufferSize = 32;
+    tp.props.MinimumBuffers = 16;
+    tp.props.MaximumBuffers = 32;
     tp.props.FlushTimer = flush_timer;
     tp.props.LoggerNameOffset = static_cast<ULONG>(offsetof(TraceProperties, name));
     if (name) {
@@ -119,6 +121,7 @@ HANDLE g_ready_event = nullptr;
 TRACEHANDLE g_session = 0;
 wchar_t g_session_name[128] = {};
 bool g_running = false;
+std::atomic<bool> g_alive{ false };
 DWORD g_last_error = 0;
 DWORD g_worker_error = 0;
 uint64_t g_qpc_freq = 0;
@@ -182,34 +185,35 @@ void stop_trace_session(TRACEHANDLE session, const wchar_t* name)
 ULONG enable_provider(TRACEHANDLE session, const GUID& session_guid, const GUID& provider,
                       ULONGLONG keyword, const USHORT* ids, size_t id_count)
 {
-    if (id_count > 0 && id_count <= kMaxEventFilterIds) {
-        alignas(8) unsigned char storage[sizeof(EventFilterEventId) +
-                                         sizeof(USHORT) * (kMaxEventFilterIds - 1)]{};
-        auto* filter = reinterpret_cast<EventFilterEventId*>(storage);
-        filter->FilterIn = TRUE;
-        filter->Reserved = 0;
-        filter->Count = static_cast<USHORT>(id_count);
-        for (size_t i = 0; i < id_count; ++i)
-            filter->Events[i] = ids[i];
+    /* Never fall back to an unfiltered enable: DxgKrnl in particular would
+       then stream every kernel present/context event system-wide through the
+       real-time consumer, which steals CPU from the game being measured. If
+       the event-ID filter is rejected, report the error and let the caller
+       skip that provider. */
+    if (!ids || id_count == 0 || id_count > kMaxEventFilterIds)
+        return ERROR_INVALID_PARAMETER;
+    alignas(8) unsigned char storage[sizeof(EventFilterEventId) +
+                                     sizeof(USHORT) * (kMaxEventFilterIds - 1)]{};
+    auto* filter = reinterpret_cast<EventFilterEventId*>(storage);
+    filter->FilterIn = TRUE;
+    filter->Reserved = 0;
+    filter->Count = static_cast<USHORT>(id_count);
+    for (size_t i = 0; i < id_count; ++i)
+        filter->Events[i] = ids[i];
 
-        EVENT_FILTER_DESCRIPTOR desc{};
-        desc.Ptr = reinterpret_cast<ULONGLONG>(filter);
-        desc.Size = static_cast<ULONG>(sizeof(EventFilterEventId) + sizeof(USHORT) * (id_count - 1));
-        desc.Type = EVENT_FILTER_TYPE_EVENT_ID;
+    EVENT_FILTER_DESCRIPTOR desc{};
+    desc.Ptr = reinterpret_cast<ULONGLONG>(filter);
+    desc.Size = static_cast<ULONG>(sizeof(EventFilterEventId) + sizeof(USHORT) * (id_count - 1));
+    desc.Type = EVENT_FILTER_TYPE_EVENT_ID;
 
-        ENABLE_TRACE_PARAMETERS params{};
-        params.Version = ENABLE_TRACE_PARAMETERS_VERSION_2;
-        params.SourceId = session_guid;
-        params.EnableFilterDesc = &desc;
-        params.FilterDescCount = 1;
+    ENABLE_TRACE_PARAMETERS params{};
+    params.Version = ENABLE_TRACE_PARAMETERS_VERSION_2;
+    params.SourceId = session_guid;
+    params.EnableFilterDesc = &desc;
+    params.FilterDescCount = 1;
 
-        ULONG status = EnableTraceEx2(session, &provider, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
-                                      TRACE_LEVEL_VERBOSE, keyword, 0, 0, &params);
-        if (status == ERROR_SUCCESS)
-            return status;
-    }
     return EnableTraceEx2(session, &provider, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
-                          TRACE_LEVEL_VERBOSE, keyword, 0, 0, nullptr);
+                          TRACE_LEVEL_VERBOSE, keyword, 0, 0, &params);
 }
 
 VOID WINAPI event_record_callback(PEVENT_RECORD record)
@@ -282,11 +286,13 @@ DWORD WINAPI trace_thread(LPVOID)
             SetEvent(g_ready_event);
         return 0;
     }
+    g_alive.store(true, std::memory_order_release);
     if (g_ready_event)
         SetEvent(g_ready_event);
 
     ProcessTrace(&trace, 1, nullptr, nullptr);
     CloseTrace(trace);
+    g_alive.store(false, std::memory_order_release);
     return 0;
 }
 
@@ -305,6 +311,7 @@ bool fps_monitor_start()
 
     g_last_error = 0;
     g_worker_error = 0;
+    g_alive.store(false, std::memory_order_relaxed);
 
     LARGE_INTEGER freq{};
     if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0) {
@@ -459,6 +466,7 @@ void fps_monitor_stop()
     }
     g_session = 0;
     g_running = false;
+    g_alive.store(false, std::memory_order_release);
     {
         std::unique_lock<std::timed_mutex> lock(g_shared.mutex, std::defer_lock);
         if (lock.try_lock_for(std::chrono::milliseconds(50))) {
@@ -476,6 +484,25 @@ bool fps_monitor_active()
     return g_running;
 }
 
+bool fps_monitor_session_lost()
+{
+    return g_running && !g_alive.load(std::memory_order_acquire);
+}
+
+bool fps_monitor_recover()
+{
+    if (!g_running)
+        return false;
+    if (g_alive.load(std::memory_order_acquire))
+        return true;
+    /* The real-time ETW consumer exited on its own (session stopped
+       externally, provider/session reset by Windows under pressure). Tear
+       down the stale handles quietly and open a fresh session; callers never
+       prompt from this path. */
+    fps_monitor_stop();
+    return fps_monitor_start();
+}
+
 unsigned long fps_monitor_last_error()
 {
     return g_last_error;
@@ -487,9 +514,10 @@ void fps_monitor_set_target(std::uint32_t pid)
         return;
     if (g_shared.target_pid.load(std::memory_order_relaxed) == pid)
         return;
-    std::unique_lock<std::timed_mutex> lock(g_shared.mutex, std::defer_lock);
-    if (!lock.try_lock_for(std::chrono::milliseconds(1)))
-        return;
+    /* Blocking lock: the callback critical section is tiny, and skipping a
+       target switch (game open/minimize/close) on a 1 ms timeout would keep
+       counting the previous process after focus changed. */
+    std::lock_guard<std::timed_mutex> lock(g_shared.mutex);
     if (g_shared.target_pid.load(std::memory_order_relaxed) == pid)
         return;
     g_shared.runtime_start.clear();
@@ -509,9 +537,9 @@ FpsReading fps_monitor_read()
         return reading;
     const uint64_t now = static_cast<uint64_t>(counter.QuadPart);
 
-    std::unique_lock<std::timed_mutex> lock(g_shared.mutex, std::defer_lock);
-    if (!lock.try_lock_for(std::chrono::milliseconds(1)))
-        return reading;
+    /* Blocking lock avoids a sparse one-frame "unavailable" flicker when the
+       ETW callback is pushing presents at high frame rates. */
+    std::lock_guard<std::timed_mutex> lock(g_shared.mutex);
     if (g_shared.target_pid.load(std::memory_order_relaxed) == 0)
         return reading;
 

@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <tuple>
 
-// Live hardware readings polled on a background thread every 250 ms.
+// Live hardware readings polled on a background thread at 1 Hz.
 // Missing sensors (for example CPU temperature on desktops without ACPI
 // thermal zones and without HWiNFO) keep their available flag false.
 struct HardwareReading {
@@ -45,4 +45,7 @@ bool hardware_monitor_start();
 void hardware_monitor_stop();
 bool hardware_monitor_active();
 void hardware_monitor_set_active(bool active);
+// Expensive GPU Engine / VRAM PDH counters are only collected when a visible
+// surface shows usage values; session temperature averaging skips them.
+void hardware_monitor_set_usage_active(bool active);
 HardwareReading hardware_monitor_read();

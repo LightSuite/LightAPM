@@ -19,6 +19,10 @@ struct FpsReading {
 bool fps_monitor_start();
 void fps_monitor_stop();
 bool fps_monitor_active();
+// True when a started session's ETW consumer died (for example the real-time
+// session was stopped externally); fps_monitor_recover() reopens it quietly.
+bool fps_monitor_session_lost();
+bool fps_monitor_recover();
 unsigned long fps_monitor_last_error();
 
 // Process whose presents are counted; 0 stops counting.

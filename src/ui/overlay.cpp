@@ -179,6 +179,11 @@ bool Overlay::ensure_surface_cache(int width, int height)
         surface_width_ == width && surface_height_ == height)
         return true;
 
+    // Guard against absurd display sizes (or a transient zero/negative work
+    // area during a display-mode switch) before allocating two DIBs.
+    if (width <= 0 || height <= 0 || width > 32768 || height > 8192)
+        return false;
+
     release_surface_cache();
     HDC screen = GetDC(nullptr);
     if (!screen)
@@ -258,18 +263,31 @@ void Overlay::apply_state()
     LONG_PTR ex_style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE;
     if (settings.overlay_click_through)
         ex_style |= WS_EX_TRANSPARENT;
-    SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex_style);
+    const LONG_PTR old_ex_style = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+    const bool style_changed = old_ex_style != ex_style;
+    if (style_changed)
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex_style);
 
     // DEV wall: never show the overlay window in the sandbox, regardless of
     // where overlay_visible was set (button, tray panel, hotkey, settings).
     if (!apm_dev_mode() && settings.overlay_visible &&
         overlay_layout_has_enabled(settings.overlay_layout)) {
-        SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        const bool was_visible = IsWindowVisible(hwnd_) != FALSE;
+        // Re-issuing SetWindowPos(FRAMECHANGED|SHOWWINDOW) while already
+        // visible re-triggers z-order/DWM work and can flash the strip over
+        // a running game; only touch the window when showing or restyling.
+        if (!was_visible || style_changed) {
+            SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED |
+                             (was_visible ? 0u : SWP_SHOWWINDOW));
+        }
         reset_cache();
         render();
     } else {
         ShowWindow(hwnd_, SW_HIDE);
+        // Free the two surface DIBs and DirectWrite target while hidden
+        // instead of keeping a monitor-wide surface resident.
+        release_surface_cache();
         reset_cache();
     }
 }
@@ -285,6 +303,7 @@ void Overlay::refresh()
     if (!overlay_layout_has_enabled(settings.overlay_layout)) {
         if (IsWindowVisible(hwnd_)) {
             ShowWindow(hwnd_, SW_HIDE);
+            release_surface_cache();
             reset_cache();
         }
         return;
@@ -869,6 +888,22 @@ LRESULT Overlay::handle(UINT msg, WPARAM wparam, LPARAM lparam)
         rendered_ = false;
         refresh();
         return 0;
+
+    case WM_SETTINGCHANGE:
+        // Taskbar/work-area changes without a display-mode change (fullscreen
+        // game toggling, auto-hide taskbar) still move the bar's anchor.
+        if (lparam && lstrcmpiW(reinterpret_cast<LPCWSTR>(lparam), L"WorkArea") == 0) {
+            rendered_ = false;
+            refresh();
+        }
+        return 0;
+
+    case WM_POWERBROADCAST:
+        if (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND) {
+            rendered_ = false;
+            refresh();
+        }
+        return TRUE;
 
     case WM_CLOSE:
         return 0;

@@ -178,8 +178,11 @@ private:
     void reset_session_temp_stats();
     void accumulate_session_temps();
     void note_app_actions(const std::string& app, int actions);
+    std::string foreground_app_cached(int64_t wall_ms);
+    bool fullscreen_game_foreground() const;
     void refresh_sensor_status();
     void stop_update_worker();
+    void discard_pending_update_events();
     void post_update_event(UpdateWorkerEvent* event);
     void run_update_check_worker();
     void run_update_install_worker(std::wstring asset_name, std::wstring asset_url);
@@ -245,6 +248,9 @@ private:
     std::unordered_map<std::string, int> app_counts_;
     std::string dominant_app_;
     int dominant_app_count_ = 0;
+    std::string foreground_app_cache_;
+    HWND foreground_hwnd_cache_ = nullptr;
+    int64_t foreground_app_cache_ms_ = 0;
     int64_t session_cpu_temp_sum_ = 0;
     int session_cpu_temp_count_ = 0;
     int session_cpu_temp_max_ = 0;
@@ -253,6 +259,7 @@ private:
     int session_gpu_temp_max_ = 0;
     int64_t last_tooltip_ms_ = 0;
     int64_t last_ui_refresh_ms_ = 0;
+    int64_t last_link_ms_ = 0;
     uint64_t last_tray_dblclick_tick_ = 0;
     bool quick_panel_open_ = false;
     HICON icon_big_ = nullptr;

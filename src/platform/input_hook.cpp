@@ -78,15 +78,16 @@ LRESULT CALLBACK keyboard_proc(int code, WPARAM wparam, LPARAM lparam)
 
 LRESULT CALLBACK mouse_proc(int code, WPARAM wparam, LPARAM lparam)
 {
-    if (code == HC_ACTION && g_count_mouse.load(std::memory_order_relaxed)) {
-        const bool is_button = wparam == WM_LBUTTONDOWN || wparam == WM_RBUTTONDOWN ||
-                               wparam == WM_MBUTTONDOWN || wparam == WM_XBUTTONDOWN;
-        if (is_button) {
-            const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lparam);
-            const bool injected = (info->flags & LLMHF_INJECTED) != 0;
-            if (!(injected && g_ignore_injected.load(std::memory_order_relaxed)))
-                emit(ActionKind::Click);
-        }
+    /* Mouse moves are the overwhelming majority of hook callbacks; reject
+       them on wparam alone before touching the atomic setting. */
+    const bool is_button = wparam == WM_LBUTTONDOWN || wparam == WM_RBUTTONDOWN ||
+                           wparam == WM_MBUTTONDOWN || wparam == WM_XBUTTONDOWN;
+    if (code == HC_ACTION && is_button &&
+        g_count_mouse.load(std::memory_order_relaxed)) {
+        const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(lparam);
+        const bool injected = (info->flags & LLMHF_INJECTED) != 0;
+        if (!(injected && g_ignore_injected.load(std::memory_order_relaxed)))
+            emit(ActionKind::Click);
     }
     return CallNextHookEx(nullptr, code, wparam, lparam);
 }
@@ -95,6 +96,10 @@ DWORD WINAPI hook_thread(LPVOID)
 {
     MSG msg{};
     PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE); // create the queue first
+    /* Low-level hooks sit in the input path of every foreground app
+       (including games); above-normal priority keeps their callback from
+       queueing behind background work and adding input latency. */
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     g_thread_id.store(GetCurrentThreadId(), std::memory_order_release);
     g_key_filter.reset();
 

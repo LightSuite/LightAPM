@@ -984,10 +984,11 @@ static void test_ui_scale_resolution_adaptation()
     CHECK(resolve_ui_dpi(240, 3840, 2120, 600, 872) == 211);
     // Notebook panels below 1080p shrink to fit the work area.
     CHECK(resolve_ui_dpi(96, 1366, 728, 600, 872) == 72);
-    // Current main window (672x1000) still fits a 1080p work area at 150%:
-    // effective UI DPI is clamped to the work-area fit height.
-    CHECK(resolve_ui_dpi(144, 1920, 1040, 672, 1000) == 89);
-    CHECK(resolve_ui_dpi(96, 1920, 1040, 672, 1000) == 91);
+    // Current two-column main window (1160x880) at 150% still fits a 1080p
+    // work area by clamping the effective UI DPI to the fit height; at 100%
+    // the designed 96 DPI layout already fits unmodified.
+    CHECK(resolve_ui_dpi(144, 1920, 1040, 1160, 880) == 101);
+    CHECK(resolve_ui_dpi(96, 1920, 1040, 1160, 880) == 96);
 }
 
 int main()
