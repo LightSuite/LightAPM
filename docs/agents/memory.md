@@ -3,6 +3,8 @@
 Floating memory: newest entries first. Format: `date | user intent | summary of work done | commit`.
 Keep at most 30 entries; archive older entries under `docs/agents/history/`.
 
+- 2026-12-30 | Release v1.11.8 (topmost tray menu) | Themed popup is `WS_EX_TOPMOST` and positions against `rcMonitor` (cursor anchor, flips left/up on overflow, no work-area clamp) so tray menus draw in front of the taskbar with full rounded contour/shadow; version 1.11.7→1.11.8 in app/setup manifest; TEST_OK 496/BUILD_OK, flow tray 37/0 | pending
+
 - 2026-12-30 | Release v1.11.7 | Version bumped 1.11.6→1.11.7 (`app_version.h`, setup manifest); ships Win11 custom tray popup menu with cursor/taskbar `rcWork` positioning clamp; release-local + elevated install/relaunch | pending
 
 - 2026-12-30 | Custom Win11 themed tray menu | Added `src/ui/themed_menu.*` and menu tokens in `theme`; replaced tray `CreatePopupMenu`/`TrackPopupMenu` with cursor-anchored popup + `rcWork` clamp (`MonitorFromPoint` + `SPI_GETWORKAREA` fallback); TEST_OK 496/BUILD_OK, flow tray 37/0; delivery blocked by running elevated LightAPM PID 15412 (access denied stopping it), installed copy unchanged | pending
