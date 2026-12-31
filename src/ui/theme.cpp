@@ -99,6 +99,27 @@ Theme load_theme()
     // dark accents, near-black on light accents).
     theme.on_accent = color_luminance(theme.accent) > 0.55 ? RGB(16, 16, 16) : RGB(255, 255, 255);
     theme.on_bad = color_luminance(theme.bad) > 0.55 ? RGB(16, 16, 16) : RGB(255, 255, 255);
+    if (theme.dark) {
+        theme.menu_text = RGB(242, 242, 242);
+        theme.menu_bg = blend_color(RGB(44, 44, 44), theme.accent, 0.015);
+        theme.menu_border =
+            blend_color(blend_color(theme.menu_bg, theme.menu_text, 0.07), theme.accent, 0.01);
+        theme.menu_hover = blend_color(RGB(62, 64, 67), theme.accent, 0.12);
+        theme.menu_sep = blend_color(theme.menu_bg, theme.menu_text, 0.085);
+        theme.menu_disabled = RGB(124, 124, 124);
+        theme.menu_shortcut = RGB(160, 160, 160);
+        theme.menu_check = theme.accent;
+    } else {
+        theme.menu_text = RGB(26, 26, 26);
+        theme.menu_bg = blend_color(RGB(250, 250, 250), theme.accent, 0.01);
+        theme.menu_border =
+            blend_color(blend_color(theme.menu_bg, theme.menu_text, 0.085), theme.accent, 0.01);
+        theme.menu_hover = blend_color(RGB(240, 240, 240), theme.accent, 0.10);
+        theme.menu_sep = blend_color(theme.menu_bg, theme.menu_text, 0.085);
+        theme.menu_disabled = RGB(160, 160, 160);
+        theme.menu_shortcut = RGB(96, 96, 96);
+        theme.menu_check = theme.accent;
+    }
     return theme;
 }
 

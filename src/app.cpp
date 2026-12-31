@@ -23,6 +23,7 @@
 #include "pawnio_sensor.h"
 #include "release.h"
 #include "session.h"
+#include "themed_menu.h"
 #include "updater.h"
 #include "util.h"
 
@@ -2169,24 +2170,31 @@ void App::show_tray_menu()
         CMD_STARTUP = 3,
         CMD_QUIT = 4,
     };
-    HMENU menu = CreatePopupMenu();
-    if (!menu)
-        return;
-    AppendMenuW(menu, MF_STRING, CMD_OPEN, L"Open LightAPM");
-    AppendMenuW(menu, MF_STRING | (settings_.tray_quick_panel ? MF_CHECKED : 0),
-                CMD_SHOW_QUICK_PANEL, L"Show quick panel");
-    AppendMenuW(menu, MF_STRING | (startup_enabled_live() ? MF_CHECKED : 0), CMD_STARTUP,
-                L"Start with Windows");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, CMD_QUIT, L"Quit");
+    std::vector<ThemedMenuItem> menu;
+    auto add = [&menu](UINT id, const wchar_t* label, bool checked = false) {
+        ThemedMenuItem item;
+        item.id = id;
+        item.label = label;
+        item.checked = checked;
+        menu.push_back(std::move(item));
+    };
+    add(CMD_OPEN, L"Open LightAPM");
+    add(CMD_SHOW_QUICK_PANEL, L"Show quick panel", settings_.tray_quick_panel);
+    add(CMD_STARTUP, L"Start with Windows", startup_enabled_live());
+    ThemedMenuItem sep;
+    sep.separator = true;
+    menu.push_back(std::move(sep));
+    add(CMD_QUIT, L"Quit");
 
+    int dpi = static_cast<int>(GetDpiForWindow(hwnd));
+    if (dpi <= 0)
+        dpi = 96;
+    const ThemedMenuFonts fonts = make_themed_menu_fonts(dpi);
     POINT point{};
     GetCursorPos(&point);
     SetForegroundWindow(hwnd);
-    const int command = TrackPopupMenuEx(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
-                                         point.x, point.y, hwnd, nullptr);
+    const UINT command = themed_menu_show(hwnd, theme_, fonts, menu, point, 180);
     PostMessageW(hwnd, WM_NULL, 0, 0);
-    DestroyMenu(menu);
 
     if (command == CMD_OPEN) {
         show_main();

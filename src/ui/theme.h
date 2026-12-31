@@ -24,6 +24,15 @@ struct Theme {
     COLORREF warn = RGB(251, 191, 36);
     COLORREF bad = RGB(185, 28, 28);
     COLORREF on_bad = RGB(255, 255, 255);
+    // Popup menus (flat surface, hairline border, accent checks/chevrons).
+    COLORREF menu_bg = 0;
+    COLORREF menu_border = 0;
+    COLORREF menu_hover = 0;
+    COLORREF menu_sep = 0;
+    COLORREF menu_text = 0;
+    COLORREF menu_disabled = 0;
+    COLORREF menu_shortcut = 0;
+    COLORREF menu_check = 0;
 };
 
 // Always follows the user's Windows light/dark setting and accent colour.

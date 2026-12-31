@@ -3,6 +3,10 @@
 Floating memory: newest entries first. Format: `date | user intent | summary of work done | commit`.
 Keep at most 30 entries; archive older entries under `docs/agents/history/`.
 
+- 2026-12-30 | Release v1.11.7 | Version bumped 1.11.6→1.11.7 (`app_version.h`, setup manifest); ships Win11 custom tray popup menu with cursor/taskbar `rcWork` positioning clamp; release-local + elevated install/relaunch | pending
+
+- 2026-12-30 | Custom Win11 themed tray menu | Added `src/ui/themed_menu.*` and menu tokens in `theme`; replaced tray `CreatePopupMenu`/`TrackPopupMenu` with cursor-anchored popup + `rcWork` clamp (`MonitorFromPoint` + `SPI_GETWORKAREA` fallback); TEST_OK 496/BUILD_OK, flow tray 37/0; delivery blocked by running elevated LightAPM PID 15412 (access denied stopping it), installed copy unchanged | pending
+
 - 2026-12-30 | Two-column horizontal main window layout | Logical window 672x1260→1160x880 (16px margins, 24px column gap, two 552px columns): left = Overview/Hardware/Activity/2x2 overlay action buttons/Overlay items/About & credits, right = Options/Records; shared card-height constants; all controls/behavior preserved; `resolve_ui_dpi` tests updated (144→101, 96→96), flow layout metrics updated; TEST_OK 496/BUILD_OK, render main 6/0, flow main 57/0, ui-lint 2 preexisting; installed hash 327976ca/PID 11376 | pending
 - 2026-12-30 | v1.11.6 game-only sessions + UI polish | Sessions/APM only accept input when foreground is a game (fullscreen/borderless cover monitor, QUNS D3D fullscreen, or borderless ≥90% work area; non-game process blocklist; productivity typing ignored), admin status rendered as 28px pill badge, Records Clear uses standard 32px measured button; TEST_OK 496, render main 6/0, flow main 57/0 | pending
 - 2026-12-30 | v1.11.5 mixed game-safety + consumption pass | Hardware worker BELOW_NORMAL, ETW buffers 64KiB×32-64→32KiB×16-32, text layout/measure caches capped 768/2048, fullscreen-game foreground pauses tray tooltip shell IPC; version 1.11.5, fresh main screenshots, tests/render/flow green | pending
