@@ -1,8 +1,11 @@
 # Agent Memory — LightAPM
 
+2026-12-31 | Document local production release workflow | README documents `scripts\release-local-run.ps1` for build, install, SHA-256 verification, and launch | pending
+
 Floating memory: newest entries first. Format: `date | user intent | summary of work done | commit`.
 Keep at most 30 entries; archive older entries under `docs/agents/history/`.
 
+- 2026-12-31 | Local production install/run script | Added standalone scripts\release-local-run.ps1 for this repo; uses product-specific install/elevation, explicit no-launch Setup flags before the wrapper starts the installed app asynchronously (LightMusic delegates to install-local); verified script syntax; no version bump/push/tag/release | pending
 - 2026-12-30 | Release v1.11.8 (topmost tray menu) | Themed popup is `WS_EX_TOPMOST` and positions against `rcMonitor` (cursor anchor, flips left/up on overflow, no work-area clamp) so tray menus draw in front of the taskbar with full rounded contour/shadow; version 1.11.7→1.11.8 in app/setup manifest; TEST_OK 496/BUILD_OK, flow tray 37/0 | pending
 
 - 2026-12-30 | Release v1.11.7 | Version bumped 1.11.6→1.11.7 (`app_version.h`, setup manifest); ships Win11 custom tray popup menu with cursor/taskbar `rcWork` positioning clamp; release-local + elevated install/relaunch | pending
