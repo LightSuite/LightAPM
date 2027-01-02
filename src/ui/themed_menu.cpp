@@ -251,6 +251,7 @@ LRESULT CALLBACK menu_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         return 0;
     }
     case WM_MOUSEMOVE: {
+        SetCursor(LoadCursorW(nullptr, IDC_ARROW));
         if (st->child_open)
             return 0;
         POINT pt{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
@@ -444,6 +445,7 @@ UINT themed_menu_show(HWND owner, const Theme& theme, const ThemedMenuFonts& fon
         ShowWindow(hwnd, SW_SHOWNA);
     }
     SetCapture(hwnd);
+    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
     st.capturing = true;
     SetFocus(hwnd);
     MSG msg{};

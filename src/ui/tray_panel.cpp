@@ -246,6 +246,14 @@ RECT scroll_thumb(const PanelState& st)
     return RECT{ st.width - st.s(7), ty, st.width - st.s(3), ty + th };
 }
 
+// Single cursor source for the flyout: captured popups do not receive WM_SETCURSOR,
+// so callers re-apply this after SetCapture and on every WM_MOUSEMOVE.
+LPCWSTR panel_cursor_for_hit(int hit)
+{
+    (void)hit;
+    return IDC_ARROW;
+}
+
 int panel_hit(const PanelState& st, POINT pt)
 {
     if (st.scroll_max > 0 && pt.x >= st.width - st.s(10))
@@ -271,6 +279,14 @@ int panel_hit(const PanelState& st, POINT pt)
     if (point_in(st.rc_rows[2], cp))
         return kRowOpen;
     return kHitNone;
+}
+
+void apply_panel_cursor_at(HWND hwnd, const PanelState& st)
+{
+    POINT pt{};
+    GetCursorPos(&pt);
+    ScreenToClient(hwnd, &pt);
+    SetCursor(LoadCursorW(nullptr, panel_cursor_for_hit(panel_hit(st, pt))));
 }
 
 void scroll_set(PanelState& st, int y)
@@ -556,14 +572,14 @@ LRESULT CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         return 0;
     }
     case WM_MOUSEMOVE: {
-        SetCursor(LoadCursorW(nullptr, IDC_ARROW));
         POINT pt{ static_cast<short>(LOWORD(lparam)), static_cast<short>(HIWORD(lparam)) };
+        const int hit = panel_hit(*st, pt);
+        SetCursor(LoadCursorW(nullptr, panel_cursor_for_hit(hit)));
         if (st->dragging == kHitScrollbar) {
             scroll_drag(*st, pt.y);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
-        const int hit = panel_hit(*st, pt);
         if (hit != st->hover) {
             st->hover = hit;
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -790,6 +806,7 @@ TrayPanelRow show_tray_panel(const Theme& theme, HICON icon, int dpi,
     SetForegroundWindow(hwnd);
     SetFocus(hwnd);
     SetCapture(hwnd);
+    apply_panel_cursor_at(hwnd, st);
     st.armed = true;
     SetTimer(hwnd, kTimerPoll, 200, nullptr);
     SetTimer(hwnd, kTimerWatch, 200, nullptr);

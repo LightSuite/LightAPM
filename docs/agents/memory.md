@@ -1,5 +1,7 @@
 # Agent Memory - LightAPM
 
+2027-01-01 | Tray/popup captured cursor fix | themed_menu and tray_panel re-apply their cursor after SetCapture and on WM_MOUSEMOVE (tray_panel via single panel_cursor_for_hit helper using panel_hit); TEST_OK 496, BUILD_OK, flow tray 37/0 | pending
+
 2026-12-31 | Release v1.11.9 | Bumped 1.11.9 (`app_version.h`, `src\setup\setup.manifest`); release-local-run full build TEST_OK 496 / BUILD_OK, zip sha `d1cf3282…60bb`, setup sha `56400c18…5ee7`; setup `--unattended --no-launch` installed hash `B92B57C5CED51D4750B20DC1D1D57EF6265A1519C2D12633A8E082A0B295F14F` == build, relaunched PID 1372; GitHub release v1.11.9 published | pending
 2026-12-31 | Issue #7 tray menu cursor guard | themed_menu popup returns HTCLIENT on WM_NCHITTEST and forces IDC_ARROW on WM_SETCURSOR (matches tray flyout guards); TEST_OK 496, release-local 1.11.8, installed hash A7E78B6D36A34795D65DD172D8058DFD9B257FF9DB5B53CA1F047EEF21F99E49 == build, PID 18504 | pending
 
