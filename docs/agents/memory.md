@@ -1,5 +1,7 @@
 # Agent Memory - LightAPM
 
+2027-01-01 | GitHub release v1.11.10 | Bumped 1.11.9->1.11.10 (`src/app_version.h`, `src/setup/setup.manifest`); cursor fix `0806c03`, release `a90e600`; full build TEST_OK 496 / BUILD_OK; tag v1.11.10 pushed, Release workflow success, published 4 assets (zip 94089c7d, setup 80caefc7); local install skipped | pending
+
 2027-01-01 | Tray/popup captured cursor fix | themed_menu and tray_panel re-apply their cursor after SetCapture and on WM_MOUSEMOVE (tray_panel via single panel_cursor_for_hit helper using panel_hit); TEST_OK 496, BUILD_OK, flow tray 37/0 | pending
 
 2026-12-31 | Release v1.11.9 | Bumped 1.11.9 (`app_version.h`, `src\setup\setup.manifest`); release-local-run full build TEST_OK 496 / BUILD_OK, zip sha `d1cf3282…60bb`, setup sha `56400c18…5ee7`; setup `--unattended --no-launch` installed hash `B92B57C5CED51D4750B20DC1D1D57EF6265A1519C2D12633A8E082A0B295F14F` == build, relaunched PID 1372; GitHub release v1.11.9 published | pending
